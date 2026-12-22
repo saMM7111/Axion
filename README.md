@@ -7,9 +7,9 @@ Fixed-time and SUMO actuated control use the same junction geometry and demand s
 ## Run an experiment
 
 Install Python 3.13 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-CI uses uv 0.10.4. The dependency lock pins SUMO and TraCI to 1.29.0 and installs
-the SUMO binaries with the Python environment. The bundled simulator supports
-Windows x86-64 and Linux x86-64 among other platforms.
+CI uses uv 0.10.4. The lock installs the SUMO 1.29.0 engine and TraCI 1.29.0
+with the Python environment. Linux uses the 1.29.0.1 SUMO wheel packaging revision.
+The lock covers Windows and Linux x86-64.
 
 ```sh
 uv sync --locked

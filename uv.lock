@@ -2,7 +2,8 @@ version = 1
 revision = 3
 requires-python = "==3.13.*"
 resolution-markers = [
-    "platform_machine != 'AMD64' or sys_platform != 'win32'",
+    "(platform_machine != 'AMD64' and sys_platform == 'win32') or (sys_platform != 'linux' and sys_platform != 'win32')",
+    "sys_platform == 'linux'",
     "platform_machine == 'AMD64' and sys_platform == 'win32'",
 ]
 required-markers = [
@@ -15,7 +16,8 @@ name = "axion"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "eclipse-sumo" },
+    { name = "eclipse-sumo", version = "1.29.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux'" },
+    { name = "eclipse-sumo", version = "1.29.0.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
     { name = "traci" },
 ]
 
@@ -27,7 +29,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "eclipse-sumo", specifier = "==1.29.0" },
+    { name = "eclipse-sumo", marker = "sys_platform != 'linux'", specifier = "==1.29.0" },
+    { name = "eclipse-sumo", marker = "sys_platform == 'linux'", specifier = "==1.29.0.1" },
     { name = "traci", specifier = "==1.29.0" },
 ]
 
@@ -156,15 +159,32 @@ wheels = [
 name = "eclipse-sumo"
 version = "1.29.0"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "(platform_machine != 'AMD64' and sys_platform == 'win32') or (sys_platform != 'linux' and sys_platform != 'win32')",
+    "platform_machine == 'AMD64' and sys_platform == 'win32'",
+]
 dependencies = [
     { name = "sumo-data", version = "1.29.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'AMD64' and sys_platform == 'win32'" },
-    { name = "sumo-data", version = "1.29.0.1", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'AMD64' or sys_platform != 'win32'" },
+    { name = "sumo-data", version = "1.29.0.1", source = { registry = "https://pypi.org/simple" }, marker = "(platform_machine != 'AMD64' and sys_platform == 'win32') or (sys_platform != 'linux' and sys_platform != 'win32')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/80/13/844c1bbc19afb2cecaa2e76e942394dd823c2f80a5cd7adbbcfe3342ce2f/eclipse_sumo-1.29.0-py3-none-macosx_15_0_arm64.whl", hash = "sha256:b98cb56d166ba6775f8eb9645b8cf05cf2ce31d5f197d5d5bb715293e894dd7e", size = 55888065, upload-time = "2026-12-03T15:05:34.802Z" },
-    { url = "https://files.pythonhosted.org/packages/d3/23/936d3ca85fda67856cad99439f8baf76b2abc45743efcada10c3e1855ce9/eclipse_sumo-1.29.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:b515a4842f2afc21d1659ca01c4c7f4e1cdf806ecedc3521eb5fb3e4c4f37a1a", size = 68640675, upload-time = "2026-12-03T15:05:39.494Z" },
-    { url = "https://files.pythonhosted.org/packages/57/b3/16feb677b67b82a90f0417d267ca782e9094fda0c6d1c14f3fd15c9f648b/eclipse_sumo-1.29.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:775996c7974425d5ecca5646761b679dcc69ebc1b4d7c346b886b3bf19922217", size = 72973198, upload-time = "2026-12-03T15:05:44.697Z" },
     { url = "https://files.pythonhosted.org/packages/b5/e7/a075fbcfa9afe72b0afc411b38e1b2490067de7b8224b4aa5ee5a5ad01e1/eclipse_sumo-1.29.0-py3-none-win_amd64.whl", hash = "sha256:80bc2658c15d3faf38928e909642262fe6b6cb7e1651c5c0805437ae4437bb8b", size = 93808620, upload-time = "2026-12-03T15:05:50.094Z" },
+]
+
+[[package]]
+name = "eclipse-sumo"
+version = "1.29.0.1"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "sys_platform == 'linux'",
+]
+dependencies = [
+    { name = "sumo-data", version = "1.29.0.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b4/9d/4676fd89c49bc1672ff4c278e87a555fd04b2a4034e12e81145ddacabd90/eclipse_sumo-1.29.0.1-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:f8469f92301fb400d230cd46be19925d6be01cd2237e8d00932cd20b3fb5f6b0", size = 68664170, upload-time = "2026-12-19T12:40:47.121Z" },
+    { url = "https://files.pythonhosted.org/packages/b4/cc/3cce13c1db90c92f8e1810ab9092102446af83559aab338bed6be9498b01/eclipse_sumo-1.29.0.1-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:939dc0a53dba802fe39422f4c95906fce4298ac5c5ea887f6a34c1bdec22966c", size = 72991978, upload-time = "2026-12-19T12:41:06.85Z" },
 ]
 
 [[package]]
@@ -437,7 +457,8 @@ name = "sumo-data"
 version = "1.29.0.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "platform_machine != 'AMD64' or sys_platform != 'win32'",
+    "(platform_machine != 'AMD64' and sys_platform == 'win32') or (sys_platform != 'linux' and sys_platform != 'win32')",
+    "sys_platform == 'linux'",
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f0/6f/bd75f87761cda48b683641e9f621292eb2e6263eeca36e142ca917494a05/sumo_data-1.29.0.1-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:e835d3bc3c7846b6094eeb0de9b5eab793480e3ee4df29283c32d2ad8dff911d", size = 73300270, upload-time = "2026-12-19T12:42:48.137Z" },
