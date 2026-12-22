@@ -1,0 +1,11 @@
+.tools/
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+results/
+.env
+.env.*
+!.env.example
+node_modules/
+dist/

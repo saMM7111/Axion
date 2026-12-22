@@ -1,0 +1,25 @@
+[project]
+name = "axion"
+version = "0.1.0"
+description = "Local experiments for adaptive traffic signals"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "eclipse-sumo==1.29.0",
+    "traci==1.29.0",
+]
+
+[dependency-groups]
+dev = [
+    "pip-audit==2.10.0",
+    "pytest==9.0.3",
+]
+
+[tool.uv]
+required-environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

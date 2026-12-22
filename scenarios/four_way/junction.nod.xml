@@ -1,0 +1,7 @@
+<nodes>
+    <node id="junction" x="0" y="0" type="traffic_light"/>
+    <node id="north" x="0" y="350"/>
+    <node id="east" x="350" y="0"/>
+    <node id="south" x="0" y="-350"/>
+    <node id="west" x="-350" y="0"/>
+</nodes>

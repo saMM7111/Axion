@@ -1,0 +1,11 @@
+<routes>
+    <vType id="car" vClass="passenger"/>
+    <route id="north_south" edges="north_in south_out"/>
+    <route id="east_west" edges="east_in west_out"/>
+    <route id="south_north" edges="south_in north_out"/>
+    <route id="west_east" edges="west_in east_out"/>
+    <flow id="north" type="car" route="north_south" begin="0" end="1800" probability="0.14" departSpeed="max"/>
+    <flow id="east" type="car" route="east_west" begin="0" end="1800" probability="0.11" departSpeed="max"/>
+    <flow id="south" type="car" route="south_north" begin="0" end="1800" probability="0.14" departSpeed="max"/>
+    <flow id="west" type="car" route="west_east" begin="0" end="1800" probability="0.11" departSpeed="max"/>
+</routes>
