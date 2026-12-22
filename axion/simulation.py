@@ -53,7 +53,6 @@ def build_network(network: Path, controller: str) -> None:
             "--tls.green.time", "35",
             "--tls.yellow.time", "4",
             "--tls.allred.time", "2",
-            "--tls.cycle.time", "82",
         ],
         capture_output=True,
         text=True,
