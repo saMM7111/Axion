@@ -20,10 +20,8 @@ jobs:
       - run: uv lock --check
       - run: uv sync --locked
       - run: uv run --locked pytest
-      - name: Run both 30-minute baselines
-        run: |
-          uv run --locked python -m axion --controller fixed --seed 42 --output "$RUNNER_TEMP/fixed"
-          uv run --locked python -m axion --controller actuated --seed 42 --output "$RUNNER_TEMP/actuated"
+      - name: Compare all four controllers over 30 simulated minutes
+        run: uv run --locked python -m axion --controller all --seed 42 --output "$RUNNER_TEMP/axion-comparison"
       - name: Audit the resolved Python dependency set
         run: |
           uv export --locked --no-emit-project -o "$RUNNER_TEMP/axion-requirements.txt" --quiet

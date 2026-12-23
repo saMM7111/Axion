@@ -6,7 +6,7 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .simulation import CONTROLLERS, DURATION_SECONDS, Experiment, run_experiment
+from .simulation import CONTROLLERS, DURATION_SECONDS, Experiment, compare_experiments, run_experiment
 
 
 class JsonFormatter(logging.Formatter):
@@ -29,13 +29,15 @@ class JsonFormatter(logging.Formatter):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run a headless Axion junction simulation.")
-    parser.add_argument("--controller", choices=CONTROLLERS, default="fixed")
+    parser.add_argument("--controller", choices=(*CONTROLLERS, "all"), default="fixed")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--seconds", type=int, default=DURATION_SECONDS)
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
     args = parser.parse_args()
     try:
-        config = Experiment(args.controller, args.seed, args.seconds)
+        config = Experiment(
+            "fixed" if args.controller == "all" else args.controller, args.seed, args.seconds
+        )
     except ValueError as error:
         parser.error(str(error))
 
@@ -45,7 +47,10 @@ def main() -> int:
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
     try:
-        run_experiment(config, args.output)
+        if args.controller == "all":
+            compare_experiments(config.seed, config.duration_seconds, args.output)
+        else:
+            run_experiment(config, args.output)
     except Exception:
         logger.exception("SUMO experiment failed", extra={"event": "experiment_failed"})
         return 1

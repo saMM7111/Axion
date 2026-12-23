@@ -2,7 +2,8 @@
 
 Axion tests traffic signal controllers in closed-loop SUMO simulations. The first
 scenario is a four-way junction with north–south and east–west through traffic.
-Fixed-time and SUMO actuated control use the same junction geometry and demand settings.
+Fixed-time, SUMO actuated, queue-based and adaptive control use the same junction
+geometry and demand settings.
 
 ## Run an experiment
 
@@ -14,7 +15,7 @@ The lock covers Windows and Linux x86-64.
 ```sh
 uv sync --locked
 uv run --locked python -m axion --controller fixed --seed 42 --output results/fixed-42
-uv run --locked python -m axion --controller actuated --seed 42 --output results/actuated-42
+uv run --locked python -m axion --controller all --seed 42 --output results/comparison-42
 uv run --locked pytest
 ```
 
@@ -25,10 +26,26 @@ directory. Choose a different directory for each run.
   duration, software version, collision events and completed, unfinished and
   unable-to-enter trip counts. Travel and wait averages describe completed trips.
 - `traffic.csv` records vehicle counts, vehicles at or below 0.1 m/s, cumulative
-  waiting time of vehicles currently in each inbound lane and the junction's signal
-  state. Signal characters are in SUMO link order, available in `network.net.xml`.
+  waiting time of vehicles currently in each inbound lane, 15-second arrival counts,
+  observation source and freshness, and the junction's signal state. Signal characters
+  are in SUMO link order, available in `network.net.xml`.
+- `decisions.csv` records each phase change, its expected duration and the policy's reason.
+  SUMO can extend an actuated green after recording its initial expected duration.
 - `tripinfo.xml` records per-vehicle events, including vehicles still on the network
   or waiting to enter at the end.
+
+The `all` option writes one directory per controller and emits `comparison.csv`
+after checking that all four runs saw the same vehicle IDs. Seed 42 is a development
+smoke test. Reserve separate seeds for release evaluation.
+
+## Custom signal policies
+
+Both policies allocate 70 seconds of green per cycle across the two directions.
+Each green lasts 15–55 seconds and is followed by four seconds of yellow and two
+seconds of all-red. The maximum interval between greens for either direction is
+67 seconds. Queue control allocates green in proportion to the previous cycle's
+observed queues. Adaptive control also scores lane wait, arrivals and any priority
+demand. It blends its calculated split with 35% of the prior allocation.
 
 ## Experiment options
 
@@ -36,7 +53,7 @@ All options are local and non-sensitive. Axion reads them once at launch.
 
 | Option | Default | Values |
 | --- | --- | --- |
-| `--controller` | `fixed` | `fixed` or `actuated` |
+| `--controller` | `fixed` | `fixed`, `actuated`, `queue`, `adaptive` or `all` |
 | `--seed` | `42` | Integer from 0 through 2147483647 |
 | `--seconds` | `1800` | Integer from 1 through 1800 |
 | `--output` | Required | Path to a new directory |

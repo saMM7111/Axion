@@ -1,10 +1,11 @@
 import csv
+from itertools import groupby
 from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
 
-from axion.simulation import Experiment, run_experiment, summarize_trips
+from axion.simulation import CONTROLLERS, Experiment, run_experiment, summarize_trips
 
 
 @pytest.mark.parametrize(
@@ -33,7 +34,7 @@ def test_trip_summary_accounts_for_unmet_demand(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.parametrize("controller", ["fixed", "actuated"])
+@pytest.mark.parametrize("controller", CONTROLLERS)
 def test_sumo_junction_completes_trips(controller: str, tmp_path: Path) -> None:
     output = tmp_path / "run"
     result = run_experiment(Experiment(controller, seed=42, duration_seconds=120), output)
@@ -51,18 +52,37 @@ def test_sumo_junction_completes_trips(controller: str, tmp_path: Path) -> None:
         for edge in network.findall("connection[@tl='junction']")
     }
     directions = ("north_in", "south_in", "east_in", "west_in")
-    states = {
+    states = [
         "".join(row["signal_state"][indices[direction]].upper() for direction in directions)
-        for row in rows
-    }
-    assert states == {"GGRR", "YYRR", "RRRR", "RRGG", "RRYY"}
+        for row in rows[::4]
+    ]
+    assert set(states) == {"GGRR", "YYRR", "RRRR", "RRGG", "RRYY"}
+    with (output / "decisions.csv").open(newline="", encoding="utf-8") as file:
+        decisions = list(csv.DictReader(file))
+    assert all(row["controller"] == controller and row["reason"] for row in decisions)
+    if controller in ("queue", "adaptive"):
+        cycle = ("GGRR", "YYRR", "RRRR", "RRGG", "RRYY", "RRRR")
+        phase_runs = [(state, sum(1 for _ in ticks)) for state, ticks in groupby(states)]
+        for index, ((state, duration), decision) in enumerate(zip(phase_runs, decisions, strict=True)):
+            assert state == cycle[index % len(cycle)]
+            planned = int(decision["expected_duration_seconds"])
+            if index < len(phase_runs) - 1:
+                assert duration == planned
+            if "G" in state:
+                assert 15 <= planned <= 55
+            elif "Y" in state:
+                assert planned == 4
+            else:
+                assert planned == 2
 
     with pytest.raises(FileExistsError):
         run_experiment(Experiment(controller, seed=42, duration_seconds=120), output)
 
 
-def test_fixed_seed_repeats_the_experiment(tmp_path: Path) -> None:
-    experiment = Experiment("fixed", seed=42, duration_seconds=120)
+@pytest.mark.parametrize("controller", ["fixed", "adaptive"])
+def test_fixed_seed_repeats_the_experiment(controller: str, tmp_path: Path) -> None:
+    experiment = Experiment(controller, seed=42, duration_seconds=120)
     first, second = tmp_path / "first", tmp_path / "second"
     assert run_experiment(experiment, first) == run_experiment(experiment, second)
     assert (first / "traffic.csv").read_bytes() == (second / "traffic.csv").read_bytes()
+    assert (first / "decisions.csv").read_bytes() == (second / "decisions.csv").read_bytes()

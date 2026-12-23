@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import subprocess
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean
@@ -12,11 +13,23 @@ from xml.etree import ElementTree
 
 import sumo
 import traci
+from traci.connection import Connection
+
+from .control import CUSTOM_CONTROLLERS, Observation, Timing, choose_split, make_cycle
 
 SCENARIO = Path(__file__).resolve().parents[1] / "scenarios" / "four_way"
 APPROACHES = ("north", "east", "south", "west")
+LANES = {f"{approach}_in_0": approach for approach in APPROACHES}
+THROUGH_LINKS = {
+    "north_in_0": "south_out_0",
+    "east_in_0": "west_out_0",
+    "south_in_0": "north_out_0",
+    "west_in_0": "east_out_0",
+}
+JUNCTION = "junction"
 DURATION_SECONDS = 1800
-CONTROLLERS = ("fixed", "actuated")
+CONTROLLERS = ("fixed", "actuated", *CUSTOM_CONTROLLERS)
+TIMING = Timing()
 logger = logging.getLogger(__name__)
 
 
@@ -28,7 +41,7 @@ class Experiment:
 
     def __post_init__(self) -> None:
         if self.controller not in CONTROLLERS:
-            raise ValueError("controller must be fixed or actuated")
+            raise ValueError(f"controller must be one of {', '.join(CONTROLLERS)}")
         if not 0 <= self.seed <= 2**31 - 1:
             raise ValueError("seed must be between 0 and 2147483647")
         if not 1 <= self.duration_seconds <= DURATION_SECONDS:
@@ -49,10 +62,10 @@ def build_network(network: Path, controller: str) -> None:
             "--connection-files", str(SCENARIO / "junction.con.xml"),
             "--output-file", str(network),
             "--no-turnarounds", "true",
-            "--tls.default-type", "static" if controller == "fixed" else "actuated",
-            "--tls.green.time", "35",
-            "--tls.yellow.time", "4",
-            "--tls.allred.time", "2",
+            "--tls.default-type", "actuated" if controller == "actuated" else "static",
+            "--tls.green.time", str(TIMING.green_budget // 2),
+            "--tls.yellow.time", str(TIMING.yellow),
+            "--tls.allred.time", str(TIMING.all_red),
         ],
         capture_output=True,
         text=True,
@@ -88,6 +101,85 @@ def summarize_trips(tripinfo: Path) -> dict[str, int | float | None]:
     }
 
 
+def run_steps(connection: Connection, config: Experiment, output: Path) -> int:
+    traffic_light = connection.trafficlight
+    custom = config.controller in CUSTOM_CONTROLLERS
+    ordered_approaches = ()
+    if custom:
+        links = traffic_light.getControlledLinks(JUNCTION)
+        if any(len(group) != 1 or THROUGH_LINKS.get(group[0][0]) != group[0][1] for group in links):
+            raise ValueError("The four-way controller requires one straight movement per signal")
+        ordered_approaches = tuple(LANES[group[0][0]] for group in links)
+        if sorted(ordered_approaches) != sorted(APPROACHES):
+            raise ValueError("The four-way controller requires each approach exactly once")
+
+    observations: list[Observation] = []
+    previous_ids: dict[str, set[str]] = {lane: set() for lane in LANES}
+    arrivals = {lane: deque(maxlen=15) for lane in LANES}
+    cycle = ()
+    phase_index = 0
+    next_switch = 0
+    previous_north_south = None
+    previous_state = None
+    collisions = 0
+    with (
+        (output / "traffic.csv").open("w", encoding="utf-8", newline="") as traffic_file,
+        (output / "decisions.csv").open("w", encoding="utf-8", newline="") as decisions_file,
+    ):
+        traffic = csv.writer(traffic_file)
+        decisions = csv.writer(decisions_file)
+        traffic.writerow([
+            "time_seconds", "junction", "approach", "vehicles", "queued",
+            "lane_wait_seconds", "signal_state", "arrivals_last_15_seconds", "source",
+            "age_seconds", "quality",
+        ])
+        decisions.writerow([
+            "time_seconds", "junction", "controller", "phase", "signal_state",
+            "expected_duration_seconds", "reason",
+        ])
+        for second in range(config.duration_seconds):
+            if custom and second == next_switch:
+                if phase_index == 0:
+                    split = choose_split(config.controller, observations, TIMING, previous_north_south)
+                    observations.clear()
+                    previous_north_south = split.north_south
+                    cycle = make_cycle(ordered_approaches, split, TIMING)
+                phase, state, duration = cycle[phase_index]
+                reason = split.reason if phase.endswith("green") else "Scheduled clearance"
+                traffic_light.setRedYellowGreenState(JUNCTION, state)
+                decisions.writerow([second, JUNCTION, config.controller, phase, state, duration, reason])
+                next_switch += duration
+                phase_index = (phase_index + 1) % len(cycle)
+
+            connection.simulationStep()
+            collisions += connection.simulation.getCollidingVehiclesNumber()
+            signal = traffic_light.getRedYellowGreenState(JUNCTION)
+            if not custom and signal != previous_state:
+                decisions.writerow([
+                    second, JUNCTION, config.controller, traffic_light.getPhase(JUNCTION), signal,
+                    traffic_light.getNextSwitch(JUNCTION) - second, f"SUMO {config.controller} program",
+                ])
+                previous_state = signal
+
+            for lane, approach in LANES.items():
+                vehicle_ids = set(connection.lane.getLastStepVehicleIDs(lane))
+                arrivals[lane].append(len(vehicle_ids - previous_ids[lane]))
+                previous_ids[lane] = vehicle_ids
+                obs = Observation(
+                    second + 1, JUNCTION, approach, len(vehicle_ids),
+                    connection.lane.getLastStepHaltingNumber(lane),
+                    connection.lane.getWaitingTime(lane),
+                    sum(arrivals[lane]),
+                )
+                if custom:
+                    observations.append(obs)
+                traffic.writerow([
+                    obs.time_seconds, obs.junction, obs.approach, obs.vehicles, obs.queued,
+                    obs.wait_seconds, signal, obs.arrivals, obs.source, obs.age_seconds, obs.quality,
+                ])
+    return collisions
+
+
 def run_experiment(config: Experiment, output: Path) -> dict:
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -95,7 +187,10 @@ def run_experiment(config: Experiment, output: Path) -> dict:
     tripinfo = output / "tripinfo.xml"
     build_network(network, config.controller)
 
-    logger.info("Started SUMO experiment", extra={"event": "experiment_started"})
+    logger.info(
+        "Started SUMO %s experiment with seed %s", config.controller, config.seed,
+        extra={"event": "experiment_started"},
+    )
     with (output / "sumo.log").open("w", encoding="utf-8") as simulator_log:
         api_version, simulator_version = traci.start(
             [
@@ -116,28 +211,8 @@ def run_experiment(config: Experiment, output: Path) -> dict:
             numRetries=5,
             stdout=simulator_log,
         )
-        collisions = 0
         try:
-            connection = traci.getConnection()
-            with (output / "traffic.csv").open("w", encoding="utf-8", newline="") as file:
-                writer = csv.writer(file)
-                writer.writerow([
-                    "time_seconds", "junction", "approach", "vehicles", "queued",
-                    "lane_wait_seconds", "signal_state",
-                ])
-                for second in range(1, config.duration_seconds + 1):
-                    connection.simulationStep()
-                    collisions += connection.simulation.getCollidingVehiclesNumber()
-                    signal = connection.trafficlight.getRedYellowGreenState("junction")
-                    for approach in APPROACHES:
-                        lane = f"{approach}_in_0"
-                        writer.writerow([
-                            second, "junction", approach,
-                            connection.lane.getLastStepVehicleNumber(lane),
-                            connection.lane.getLastStepHaltingNumber(lane),
-                            connection.lane.getWaitingTime(lane),
-                            signal,
-                        ])
+            collisions = run_steps(traci.getConnection(), config, output)
         finally:
             traci.close()
 
@@ -154,5 +229,30 @@ def run_experiment(config: Experiment, output: Path) -> dict:
     manifest = output / "run.json.tmp"
     manifest.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     manifest.replace(output / "run.json")
-    logger.info("Completed SUMO experiment", extra={"event": "experiment_completed"})
+    logger.info(
+        "Completed SUMO %s experiment with seed %s", config.controller, config.seed,
+        extra={"event": "experiment_completed"},
+    )
     return result
+
+
+def compare_experiments(seed: int, duration_seconds: int, output: Path) -> None:
+    configs = [Experiment(controller, seed, duration_seconds) for controller in CONTROLLERS]
+    output.mkdir(parents=True, exist_ok=False)
+    runs = [run_experiment(config, output / config.controller) for config in configs]
+    # Compare demand by vehicle ID, including unfinished and undeparted vehicles.
+    demand = [
+        {
+            trip.attrib["id"]
+            for trip in ElementTree.parse(output / config.controller / "tripinfo.xml").iter("tripinfo")
+        }
+        for config in configs
+    ]
+    if any(ids != demand[0] for ids in demand[1:]):
+        raise RuntimeError("Controller runs produced different vehicle demand")
+    report = output / "comparison.csv.tmp"
+    with report.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(runs[0]))
+        writer.writeheader()
+        writer.writerows(runs)
+    report.replace(output / "comparison.csv")

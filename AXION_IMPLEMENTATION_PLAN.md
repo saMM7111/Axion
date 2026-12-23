@@ -18,6 +18,24 @@ Estimated effort is 145 hours across 15 steps. Each step can span multiple work 
 
 Resume at 10 p.m. IST in the local workspace. Commit and push verified units of work as they become ready. If implementation or experiment time slips, preserve P0 and P1 priority and report how much of the benchmark actually ran.
 
+### December 23 · Four-controller pilot
+
+The 30-minute, single-junction run used development seed 42 and SUMO 1.29.0.
+All four controllers received the same 925 requested departures at matching times.
+Every custom phase transition followed the configured order and timing bounds.
+SUMO recorded zero collision vehicle events in all four runs.
+
+| Controller | Completed | Unfinished | Mean wait per completed trip |
+|---|---:|---:|---:|
+| Fixed | 887 | 38 | 14.83 s |
+| SUMO actuated | 899 | 26 | 9.23 s |
+| Queue | 891 | 34 | 16.91 s |
+| Adaptive | 886 | 39 | 14.45 s |
+
+The four runs took about 11 seconds on the development machine. Actuated control
+had the lowest mean wait in this pilot. The release benchmark still needs separate
+evaluation seeds, scenarios and the four-junction network.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.
