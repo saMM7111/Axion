@@ -36,6 +36,13 @@ The four runs took about 11 seconds on the development machine. Actuated control
 had the lowest mean wait in this pilot. The release benchmark still needs separate
 evaluation seeds, scenarios and the four-junction network.
 
+The CPU video smoke test decoded 30 frames of the licensed Street traffic sample
+and produced 253 per-frame detections at a 0.25 threshold. On the development
+machine (AMD Ryzen 9 5900HX), processing ran at about 44.5 FPS with OpenCV 5.1.0
+and YOLOX-Tiny 0.1.1rc0. The next vision checkpoint adds ByteTrack, crossing counts
+and labeled accuracy checks. The fixture and reproducible command are in the
+[README](README.md#inspect-recorded-video).
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.

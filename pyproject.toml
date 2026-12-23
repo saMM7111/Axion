@@ -9,6 +9,12 @@ dependencies = [
     "traci==1.29.0",
 ]
 
+[project.optional-dependencies]
+vision = [
+    "numpy==2.5.5",
+    "opencv-python-headless==5.1.0.95",
+]
+
 [dependency-groups]
 dev = [
     "pip-audit==2.10.0",

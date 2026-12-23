@@ -47,6 +47,29 @@ seconds of all-red. The maximum interval between greens for either direction is
 observed queues. Adaptive control also scores lane wait, arrivals and any priority
 demand. It blends its calculated split with 35% of the prior allocation.
 
+## Inspect recorded video
+
+Install the optional vision dependencies and place the model and video under
+`.tools/vision-assets/`. Axion verifies the model's SHA-256 before loading it.
+The sample below uses the [official YOLOX-Tiny 0.1.1rc0 ONNX model](https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx)
+and the [480p Wikimedia transcode](https://upload.wikimedia.org/wikipedia/commons/transcoded/7/70/Street_traffic.webm/Street_traffic.webm.480p.vp9.webm)
+of [Street traffic](https://commons.wikimedia.org/wiki/File:Street_traffic.webm) by Editor
+under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+```sh
+uv sync --locked --extra vision
+uv run --locked --extra vision python -m axion.vision --video .tools/vision-assets/street-traffic-480p.webm --model .tools/vision-assets/yolox_tiny.onnx --output results/video-smoke
+```
+
+The command requires local paths for `--video` and `--model` and a new directory
+for `--output`. It processes up to 30 frames by default. Use `--frames` for another
+positive limit and `--confidence` for a score threshold above 0 and at most 1.
+The default confidence threshold is 0.25.
+
+`detections.csv` contains per-frame vehicle classes, confidence and pixel coordinates.
+`vision.json` records the model, OpenCV version and processing rate. Its class counts
+sum detections across frames. Source footage and model binaries stay outside Git.
+
 ## Experiment options
 
 All options are local and non-sensitive. Axion reads them once at launch.

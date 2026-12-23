@@ -1,0 +1,29 @@
+"""Structured console logging shared by the local Axion commands."""
+
+import json
+import logging
+from datetime import UTC, datetime
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        event = {
+            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "level": record.levelname,
+            "service": "axion",
+            "loggerName": record.name,
+            "event": getattr(record, "event", "log"),
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            event["failureType"] = type(record.exc_info[1]).__name__
+            event["failureReason"] = str(record.exc_info[1])
+            event["location"] = record.module
+            event["exception"] = self.formatException(record.exc_info)
+        return json.dumps(event)
+
+
+def configure_console_logging() -> None:
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonFormatter())
+    logging.basicConfig(level=logging.INFO, handlers=[handler])

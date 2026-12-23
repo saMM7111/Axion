@@ -18,11 +18,11 @@ jobs:
           python-version-file: .python-version
       - run: python -m pip install uv==0.10.4
       - run: uv lock --check
-      - run: uv sync --locked
-      - run: uv run --locked pytest
+      - run: uv sync --locked --all-extras
+      - run: uv run --locked --all-extras pytest
       - name: Compare all four controllers over 30 simulated minutes
-        run: uv run --locked python -m axion --controller all --seed 42 --output "$RUNNER_TEMP/axion-comparison"
+        run: uv run --locked --all-extras python -m axion --controller all --seed 42 --output "$RUNNER_TEMP/axion-comparison"
       - name: Audit the resolved Python dependency set
         run: |
-          uv export --locked --no-emit-project -o "$RUNNER_TEMP/axion-requirements.txt" --quiet
-          uv run --locked pip-audit --disable-pip --require-hashes -r "$RUNNER_TEMP/axion-requirements.txt"
+          uv export --locked --all-extras --no-emit-project -o "$RUNNER_TEMP/axion-requirements.txt" --quiet
+          uv run --locked --all-extras pip-audit --disable-pip --require-hashes -r "$RUNNER_TEMP/axion-requirements.txt"

@@ -1,30 +1,11 @@
 """Command-line entry point for local experiments."""
 
 import argparse
-import json
 import logging
-from datetime import UTC, datetime
 from pathlib import Path
 
+from .logging import configure_console_logging
 from .simulation import CONTROLLERS, DURATION_SECONDS, Experiment, compare_experiments, run_experiment
-
-
-class JsonFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        event = {
-            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
-            "level": record.levelname,
-            "service": "axion",
-            "loggerName": record.name,
-            "event": record.event,
-            "message": record.getMessage(),
-        }
-        if record.exc_info:
-            event["failureType"] = type(record.exc_info[1]).__name__
-            event["failureReason"] = str(record.exc_info[1])
-            event["location"] = record.module
-            event["exception"] = self.formatException(record.exc_info)
-        return json.dumps(event)
 
 
 def main() -> int:
@@ -41,11 +22,8 @@ def main() -> int:
     except ValueError as error:
         parser.error(str(error))
 
-    handler = logging.StreamHandler()
-    handler.setFormatter(JsonFormatter())
+    configure_console_logging()
     logger = logging.getLogger("axion")
-    logger.addHandler(handler)
-    logger.setLevel(logging.INFO)
     try:
         if args.controller == "all":
             compare_experiments(config.seed, config.duration_seconds, args.output)
