@@ -70,6 +70,26 @@ The default confidence threshold is 0.25.
 `vision.json` records the model, OpenCV version and processing rate. Its class counts
 sum detections across frames. Source footage and model binaries stay outside Git.
 
+### Track vehicles and count crossings
+
+Add `--track-line X1 Y1 X2 Y2` to enable ByteTrack. Coordinates run from 0 to 1,
+with the origin at the top left. This sample counts crossings of a vertical
+segment near the center of the licensed street clip.
+
+```sh
+uv run --locked --extra vision python -m axion.vision --video .tools/vision-assets/street-traffic-480p.webm --model .tools/vision-assets/yolox_tiny.onnx --output results/video-tracked --frames 300 --track-line 0.5 0.25 0.5 0.94
+```
+
+- `tracks.csv` contains confirmed track IDs and bounding boxes. IDs are local to
+  one run. The tracker associates low-confidence vehicle detections above 0.10
+  to recover existing tracks and starts new IDs at 0.35. `--confidence` still
+  filters `detections.csv`. [ByteTrack package](https://pypi.org/project/cjm-byte-track/0.0.6/)
+- `crossings.csv` records one event per track ID when its box bottom center crosses
+  the finite segment. A two-pixel deadband absorbs jitter. With the downward line
+  above, `positive_to_negative` means left to right.
+- `tracks.png` draws the count line, boxes and IDs for one frame on a blank
+  background. It contains no source pixels.
+
 ## Experiment options
 
 All options are local and non-sensitive. Axion reads them once at launch.

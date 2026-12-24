@@ -5,6 +5,7 @@ import csv
 import json
 import logging
 from collections import Counter
+from contextlib import ExitStack
 from dataclasses import dataclass
 from hashlib import file_digest
 from math import isfinite
@@ -15,6 +16,7 @@ import cv2
 import numpy as np
 
 from .logging import configure_console_logging
+from .tracking import RECOVERY_CONFIDENCE, ByteTrack, CrossingCounter, TrackLine
 
 INPUT_SIZE = 416
 MODEL_SHA256 = "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7"
@@ -27,6 +29,74 @@ class Detection:
     label: str
     confidence: float
     box: tuple[float, float, float, float]
+
+
+class TrackRecorder:
+    def __init__(
+        self, files: ExitStack, output: Path, line: TrackLine, width: int, height: int, fps: float
+    ) -> None:
+        self.output = output
+        self.width = width
+        self.height = height
+        self.fps = fps
+        self.line = line.pixels(width, height)
+        self.tracker = ByteTrack(fps)
+        self.counter = CrossingCounter(*self.line)
+        self.labels: dict[int, Counter[str]] = {}
+        self.counts: Counter[str] = Counter()
+        self.sample: list[tuple[int, Detection]] = []
+        self.sample_frame = 0
+        tracks_file = files.enter_context((output / "tracks.csv").open("w", encoding="utf-8", newline=""))
+        crossings_file = files.enter_context(
+            (output / "crossings.csv").open("w", encoding="utf-8", newline="")
+        )
+        self.tracks = csv.writer(tracks_file)
+        self.crossings = csv.writer(crossings_file)
+        self.tracks.writerow(["frame", "time_seconds", "track_id", "class", "confidence", "x", "y", "width", "height"])
+        self.crossings.writerow(["frame", "time_seconds", "track_id", "class", "direction"])
+
+    def record(self, frame_index: int, candidates: list[Detection]) -> None:
+        boxes = np.array([(*item.box, item.confidence) for item in candidates], dtype=float).reshape(-1, 5)
+        matched = self.tracker.update(boxes, (self.height, self.width))
+        timestamp = frame_index / self.fps
+        frame_tracks = []
+        for track_id, index in matched:
+            detection = candidates[index]
+            votes = self.labels.setdefault(track_id, Counter())
+            votes[detection.label] += 1
+            label = votes.most_common(1)[0][0]
+            self.tracks.writerow([frame_index, timestamp, track_id, label, detection.confidence, *detection.box])
+            x, y, width, height = detection.box
+            direction = self.counter.update(track_id, (x + width / 2, y + height))
+            if direction:
+                self.counts[label] += 1
+                self.crossings.writerow([frame_index, timestamp, track_id, label, direction])
+            frame_tracks.append((track_id, Detection(label, detection.confidence, detection.box)))
+        if len(frame_tracks) > len(self.sample):
+            self.sample_frame, self.sample = frame_index, frame_tracks
+
+    def finish(self) -> dict:
+        # Render overlay geometry without retaining footage or identifiable image content.
+        sample = np.zeros((self.height, self.width, 3), dtype=np.uint8)
+        start, end = (tuple(map(round, point)) for point in self.line)
+        cv2.line(sample, start, end, (255, 210, 0), 2)
+        for track_id, detection in self.sample:
+            x, y, width, height = detection.box
+            corner = round(x), round(y)
+            cv2.rectangle(sample, corner, (round(x + width), round(y + height)), (130, 240, 85), 2)
+            cv2.putText(
+                sample, f"{track_id} {detection.label}", (corner[0], max(12, corner[1] - 4)),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.45, (130, 240, 85), 1, cv2.LINE_AA,
+            )
+        if not cv2.imwrite(str(self.output / "tracks.png"), sample):
+            raise OSError("Could not write annotated track sample")
+        return {
+            "algorithm": "ByteTrack",
+            "line_pixels": self.line,
+            "distinct_track_ids": len(self.labels),
+            "crossings_per_class": dict(self.counts),
+            "annotated_frame": self.sample_frame,
+        }
 
 
 class VehicleDetector:
@@ -87,7 +157,8 @@ def decode_detections(
 
 
 def inspect_video(
-    video: Path, model: Path, output: Path, max_frames: int, confidence: float
+    video: Path, model: Path, output: Path, max_frames: int, confidence: float,
+    track_line: TrackLine | None = None,
 ) -> dict:
     if not video.is_file():
         raise ValueError("Video must be a local file")
@@ -97,6 +168,8 @@ def inspect_video(
     capture = cv2.VideoCapture(str(video), cv2.CAP_FFMPEG)
     counts: Counter[str] = Counter()
     frame_count = 0
+    recorder = None
+    detector_threshold = min(confidence, RECOVERY_CONFIDENCE) if track_line else confidence
     started = perf_counter()
     try:
         if not capture.isOpened():
@@ -105,7 +178,8 @@ def inspect_video(
         if not isfinite(fps) or fps <= 0:
             raise ValueError("Video frame rate is unavailable")
         output.mkdir(parents=True, exist_ok=False)
-        with (output / "detections.csv").open("w", encoding="utf-8", newline="") as file:
+        with ExitStack() as files:
+            file = files.enter_context((output / "detections.csv").open("w", encoding="utf-8", newline=""))
             writer = csv.writer(file)
             writer.writerow(["frame", "time_seconds", "class", "confidence", "x", "y", "width", "height"])
             for frame_index in range(max_frames):
@@ -113,12 +187,22 @@ def inspect_video(
                 if not ok:
                     break
                 frame_count += 1
-                for detection in detector.detect(frame, confidence):
+                height, width = frame.shape[:2]
+                candidates = detector.detect(frame, detector_threshold)
+                for detection in candidates:
+                    if detection.confidence <= confidence:
+                        continue
                     counts[detection.label] += 1
                     writer.writerow([
                         frame_index, frame_index / fps, detection.label,
                         detection.confidence, *detection.box,
                     ])
+                if track_line is not None:
+                    if recorder is None:
+                        recorder = TrackRecorder(files, output, track_line, width, height, fps)
+                    if (width, height) != (recorder.width, recorder.height):
+                        raise ValueError("Tracking requires a constant video frame size")
+                    recorder.record(frame_index, candidates)
     finally:
         capture.release()
     if not frame_count:
@@ -130,10 +214,14 @@ def inspect_video(
         "model_sha256": MODEL_SHA256,
         "opencv_version": cv2.__version__,
         "frames": frame_count,
+        "video_frames_per_second": fps,
+        "frame_size_pixels": [width, height],
         "confidence_threshold": confidence,
         "processing_frames_per_second": frame_count / (perf_counter() - started),
         "detections_per_class": dict(counts),
     }
+    if recorder is not None:
+        result["tracking"] = recorder.finish()
     manifest = output / "vision.json.tmp"
     manifest.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     manifest.replace(output / "vision.json")
@@ -147,10 +235,18 @@ def main() -> int:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--frames", default=30, type=int)
     parser.add_argument("--confidence", default=0.25, type=float)
+    parser.add_argument(
+        "--track-line", type=float, nargs=4, metavar=("X1", "Y1", "X2", "Y2"),
+        help="Enable ByteTrack and count crossings along this normalized line segment",
+    )
     args = parser.parse_args()
     configure_console_logging()
     try:
-        result = inspect_video(args.video, args.model, args.output, args.frames, args.confidence)
+        track_line = None
+        if args.track_line is not None:
+            x1, y1, x2, y2 = args.track_line
+            track_line = TrackLine((x1, y1), (x2, y2))
+        result = inspect_video(args.video, args.model, args.output, args.frames, args.confidence, track_line)
     except (OSError, ValueError, cv2.error):
         logger.exception("Video inspection failed", extra={"event": "video_failed"})
         return 1

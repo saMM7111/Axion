@@ -1,10 +1,12 @@
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 np = pytest.importorskip("numpy")
 pytest.importorskip("cv2")
 
+from axion import vision
 from axion.vision import GRID, VehicleDetector, decode_detections
 
 
@@ -30,3 +32,19 @@ def test_model_fingerprint_rejects_unexpected_graph(tmp_path: Path) -> None:
     model.write_bytes(b"not the released graph")
     with pytest.raises(ValueError, match="Model hash"):
         VehicleDetector(model)
+
+
+def test_short_clip_reports_last_decoded_frame_size(monkeypatch, tmp_path: Path) -> None:
+    video = tmp_path / "clip.webm"
+    video.touch()
+    capture = Mock()
+    capture.isOpened.return_value = True
+    capture.get.return_value = 30
+    capture.read.side_effect = [(True, np.zeros((20, 32, 3), dtype=np.uint8)), (False, None)]
+    monkeypatch.setattr(vision.cv2, "VideoCapture", lambda *args: capture)
+    monkeypatch.setattr(vision, "VehicleDetector", lambda _: Mock(detect=Mock(return_value=[])))
+
+    result = vision.inspect_video(video, tmp_path / "model.onnx", tmp_path / "output", 10, 0.25)
+    assert result["frames"] == 1
+    assert result["frame_size_pixels"] == [32, 20]
+    capture.release.assert_called_once()
