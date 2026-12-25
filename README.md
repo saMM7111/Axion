@@ -112,6 +112,25 @@ normalized radius of 0.01 for 1 second to count as queued. Gaps longer than
 0.5 seconds reset that wait estimate. Per-approach quality is the mean detection
 confidence of the vehicles in the sample, or zero when no tracks contribute.
 
+### Score the labeled clip
+
+The held-out labels cover a crossing window from 15 seconds up to 18 seconds
+and four south-approach queue snapshots. The crossing uses vehicle box bottom
+centers along the line from `(0.5, 0.7)` to `(0.5, 1)`. For the queue labels,
+the reviewer counted visible vehicles upstream of the stop line that stayed
+stopped over the preceding second.
+
+```sh
+uv run --locked --extra vision python -m axion.vision --video .tools/vision-assets/street-traffic-480p.webm --model .tools/vision-assets/yolox_tiny.onnx --output results/street-eval-tracks --frames 601 --track-line 0.5 0.7 0.5 1
+uv run --locked --extra vision python -m axion.replay --run results/street-eval-tracks --calibration scenarios/video/street_traffic.json --output results/street-eval-replay
+uv run --locked python -m axion.vision_eval --run results/street-eval-tracks --observations results/street-eval-replay/observations.csv --labels scenarios/video/street_traffic_labels.json
+```
+
+The evaluator checks the clip hash and counting line. It prints the absolute
+crossing count error, per-sample queue estimates, queue mean absolute error and
+the tracking run's measured processing rate. These labels cover one camera and
+one short crossing window.
+
 ## Experiment options
 
 All options are local and non-sensitive. Axion reads them once at launch.

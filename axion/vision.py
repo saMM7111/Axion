@@ -164,6 +164,8 @@ def inspect_video(
         raise ValueError("Video must be a local file")
     if max_frames < 1 or not 0 < confidence <= 1:
         raise ValueError("Frame limit and confidence are out of range")
+    with video.open("rb") as source:
+        video_sha256 = file_digest(source, "sha256").hexdigest()
     detector = VehicleDetector(model)
     capture = cv2.VideoCapture(str(video), cv2.CAP_FFMPEG)
     counts: Counter[str] = Counter()
@@ -210,6 +212,7 @@ def inspect_video(
 
     result = {
         "source": "recorded_video",
+        "video_sha256": video_sha256,
         "model": "YOLOX-Tiny 0.1.1rc0",
         "model_sha256": MODEL_SHA256,
         "opencv_version": cv2.__version__,

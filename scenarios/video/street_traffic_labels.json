@@ -1,0 +1,12 @@
+{
+  "video_sha256": "dde92cafa500b057d5fb1769622f496dff333c0f2b570fb9bd30a8ceaeeb3932",
+  "junction": "street_traffic_demo",
+  "track_line": [[0.5, 0.7], [0.5, 1]],
+  "crossing_window": {"start_seconds": 15, "end_seconds": 18, "count": 1},
+  "queue_samples": [
+    {"time_seconds": 12, "approach": "south", "count": 2},
+    {"time_seconds": 15, "approach": "south", "count": 2},
+    {"time_seconds": 18, "approach": "south", "count": 2},
+    {"time_seconds": 20, "approach": "south", "count": 2}
+  ]
+}

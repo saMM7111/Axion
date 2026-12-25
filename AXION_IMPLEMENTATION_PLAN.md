@@ -55,7 +55,14 @@ low-confidence association, repeat crossings and the finite line boundary.
 The Street traffic calibration replays the first 300 tracked frames as 20 observations
 across two approaches. The largest estimated queue was one vehicle per approach.
 Replay uses the shared observation schema and records source, freshness and detection
-confidence. The manually labeled queue and crossing accuracy checks remain open.
+confidence.
+
+The held-out review used one crossing window and four south-approach queue
+snapshots. The tracker found the one labeled crossing. Queue estimates were
+0, 0, 1 and 0 vehicles against two visible stopped vehicles in each snapshot.
+Mean absolute queue error was 1.75 vehicles. The 601-frame run processed about
+32.7 FPS on the development machine. The sample is too small to support a
+general accuracy claim. FastAPI run controls and persistence are next.
 
 ## Scope and finish line
 
