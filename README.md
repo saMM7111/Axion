@@ -90,6 +90,28 @@ uv run --locked --extra vision python -m axion.vision --video .tools/vision-asse
 - `tracks.png` draws the count line, boxes and IDs for one frame on a blank
   background. It contains no source pixels.
 
+### Replay queue observations
+
+Pass a completed tracking run and a camera calibration to the replay command.
+The included calibration matches the licensed Street traffic sample.
+
+```sh
+uv run --locked --extra vision python -m axion.replay --run results/video-tracked --calibration scenarios/video/street_traffic.json --output results/video-replay
+```
+
+The calibration defines a junction and one or more lane polygons, with a cardinal
+approach, stop line and travel direction for each lane. Polygons and stop lines
+use image coordinates from 0 to 1. The travel vector determines which side of the
+stop line is upstream. Replay assigns a vehicle using the center of its bottom
+box edge, and skips points that belong to more than one polygon.
+
+The command writes `observations.csv` to a new directory with one sample per second
+per approach. The rows use the same observation fields as the SUMO controller and
+carry the `recorded_video` source. By default, a vehicle must remain within a
+normalized radius of 0.01 for 1 second to count as queued. Gaps longer than
+0.5 seconds reset that wait estimate. Per-approach quality is the mean detection
+confidence of the vehicles in the sample, or zero when no tracks contribute.
+
 ## Experiment options
 
 All options are local and non-sensitive. Axion reads them once at launch.

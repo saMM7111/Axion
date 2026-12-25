@@ -49,7 +49,13 @@ traffic fixture. It produced 17 confirmed IDs and one bus-class line crossing
 at about 43 processing FPS on the development machine. The tracking export
 includes a sample diagram with no source pixels. Automated checks cover
 low-confidence association, repeat crossings and the finite line boundary.
-Lane calibration, waiting-time estimates and labeled accuracy checks are next.
+
+### December 25 · Camera observation replay
+
+The Street traffic calibration replays the first 300 tracked frames as 20 observations
+across two approaches. The largest estimated queue was one vehicle per approach.
+Replay uses the shared observation schema and records source, freshness and detection
+confidence. The manually labeled queue and crossing accuracy checks remain open.
 
 ## Scope and finish line
 
