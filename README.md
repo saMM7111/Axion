@@ -47,6 +47,41 @@ seconds of all-red. The maximum interval between greens for either direction is
 observed queues. Adaptive control also scores lane wait, arrivals and any priority
 demand. It blends its calculated split with 35% of the prior allocation.
 
+## Run the local API
+
+```sh
+uv sync --locked --extra server
+uv run --locked --extra server python -m axion.api
+```
+
+Open the [local API documentation](http://127.0.0.1:8000/docs). The API accepts
+one simulation at a time. Its run directory holds status, results and the existing
+SUMO output files. Run one API process per directory.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/scenarios` | List supported scenarios and controllers. |
+| `POST /api/runs` | Start a run. Accepts `scenario`, `controller`, `seed` and `duration_seconds`. |
+| `GET /api/runs` | Show the 50 most recent runs. |
+| `GET /api/runs/{id}` | Read run status, latest simulator snapshot and completed result. |
+| `POST /api/runs/{id}/cancel` | Stop an active run at a simulation step boundary. |
+| `GET /api/runs/{id}/decisions` | Read signal changes and timing decisions after completion. |
+| `WS /api/runs/{id}/stream` | Subscribe to the latest state and snapshots until the run ends. |
+
+Operational endpoints are `/health/startup`, `/health/ready`, `/health/live`
+and `/metrics`. A busy worker returns HTTP 503 to a new run request. Clients
+can reconnect to a stream using the same run ID.
+
+All server settings below are optional, non-sensitive environment variables.
+The service reads them at startup. Restart the process after changing one.
+
+| Setting | Default | Values |
+| --- | --- | --- |
+| `APP_HOST` | `127.0.0.1` | Local host names `localhost` or `127.0.0.1`. |
+| `APP_PORT` | `8000` | Port from 1 to 65535. |
+| `AXION_RUN_DIR` | `results/api` | Writable path to the local run history. |
+| `APP_COMMIT` | `local` | Build revision reported in the metrics. |
+
 ## Inspect recorded video
 
 Install the optional vision dependencies and place the model and video under

@@ -64,6 +64,14 @@ Mean absolute queue error was 1.75 vehicles. The 601-frame run processed about
 32.7 FPS on the development machine. The sample is too small to support a
 general accuracy claim. FastAPI run controls and persistence are next.
 
+### December 26 · Local simulation API
+
+FastAPI now starts and cancels SUMO runs, streams snapshots over WebSockets,
+and exposes decisions, results and restart-safe local history. The API includes
+readiness, startup and liveness probes, JSON request logs and Prometheus metrics.
+Step 7 still needs PostgreSQL with Liquibase, exported traces and verification
+of shutdown under simulator or dependency stalls.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.

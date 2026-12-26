@@ -15,6 +15,9 @@ class JsonFormatter(logging.Formatter):
             "event": getattr(record, "event", "log"),
             "message": record.getMessage(),
         }
+        for field in ("requestId", "method", "url", "responseStatus", "responseTime", "operation"):
+            if hasattr(record, field):
+                event[field] = getattr(record, field)
         if record.exc_info:
             event["failureType"] = type(record.exc_info[1]).__name__
             event["failureReason"] = str(record.exc_info[1])

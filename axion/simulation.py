@@ -6,6 +6,7 @@ import logging
 import os
 import subprocess
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean
@@ -46,6 +47,19 @@ class Experiment:
             raise ValueError("seed must be between 0 and 2147483647")
         if not 1 <= self.duration_seconds <= DURATION_SECONDS:
             raise ValueError(f"seconds must be between 1 and {DURATION_SECONDS}")
+
+
+class ExperimentCancelled(Exception):
+    """The caller stopped the simulation before it produced a result."""
+
+
+@dataclass(frozen=True)
+class StepSnapshot:
+    time_seconds: int
+    junction: str
+    signal_state: str
+    reason: str
+    observations: tuple[Observation, ...]
 
 
 def binary(name: str) -> str:
@@ -101,7 +115,11 @@ def summarize_trips(tripinfo: Path) -> dict[str, int | float | None]:
     }
 
 
-def run_steps(connection: Connection, config: Experiment, output: Path) -> int:
+def run_steps(
+    connection: Connection, config: Experiment, output: Path,
+    on_step: Callable[[StepSnapshot], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> int:
     traffic_light = connection.trafficlight
     custom = config.controller in CUSTOM_CONTROLLERS
     ordered_approaches = ()
@@ -121,6 +139,7 @@ def run_steps(connection: Connection, config: Experiment, output: Path) -> int:
     next_switch = 0
     previous_north_south = None
     previous_state = None
+    reason = f"SUMO {config.controller} program"
     collisions = 0
     with (
         (output / "traffic.csv").open("w", encoding="utf-8", newline="") as traffic_file,
@@ -138,6 +157,8 @@ def run_steps(connection: Connection, config: Experiment, output: Path) -> int:
             "expected_duration_seconds", "reason",
         ])
         for second in range(config.duration_seconds):
+            if cancelled is not None and cancelled():
+                raise ExperimentCancelled
             if custom and second == next_switch:
                 if phase_index == 0:
                     split = choose_split(config.controller, observations, TIMING, previous_north_south)
@@ -157,10 +178,11 @@ def run_steps(connection: Connection, config: Experiment, output: Path) -> int:
             if not custom and signal != previous_state:
                 decisions.writerow([
                     second, JUNCTION, config.controller, traffic_light.getPhase(JUNCTION), signal,
-                    traffic_light.getNextSwitch(JUNCTION) - second, f"SUMO {config.controller} program",
+                    traffic_light.getNextSwitch(JUNCTION) - second, reason,
                 ])
                 previous_state = signal
 
+            step_observations = []
             for lane, approach in LANES.items():
                 vehicle_ids = set(connection.lane.getLastStepVehicleIDs(lane))
                 arrivals[lane].append(len(vehicle_ids - previous_ids[lane]))
@@ -173,19 +195,31 @@ def run_steps(connection: Connection, config: Experiment, output: Path) -> int:
                 )
                 if custom:
                     observations.append(obs)
+                if on_step is not None:
+                    step_observations.append(obs)
                 traffic.writerow([
                     obs.time_seconds, obs.junction, obs.approach, obs.vehicles, obs.queued,
                     obs.wait_seconds, signal, obs.arrivals, obs.source, obs.age_seconds, obs.quality,
                 ])
+            if on_step is not None:
+                on_step(StepSnapshot(second + 1, JUNCTION, signal, reason, tuple(step_observations)))
     return collisions
 
 
-def run_experiment(config: Experiment, output: Path) -> dict:
+def run_experiment(
+    config: Experiment, output: Path, *,
+    on_step: Callable[[StepSnapshot], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> dict:
+    if cancelled is not None and cancelled():
+        raise ExperimentCancelled
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     network = output / "network.net.xml"
     tripinfo = output / "tripinfo.xml"
     build_network(network, config.controller)
+    if cancelled is not None and cancelled():
+        raise ExperimentCancelled
 
     logger.info(
         "Started SUMO %s experiment with seed %s", config.controller, config.seed,
@@ -212,10 +246,12 @@ def run_experiment(config: Experiment, output: Path) -> dict:
             stdout=simulator_log,
         )
         try:
-            collisions = run_steps(traci.getConnection(), config, output)
+            collisions = run_steps(traci.getConnection(), config, output, on_step, cancelled)
         finally:
             traci.close()
 
+    if cancelled is not None and cancelled():
+        raise ExperimentCancelled
     result = {
         "scenario": "four_way",
         "controller": config.controller,
