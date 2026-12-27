@@ -1,0 +1,38 @@
+services:
+  database:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_DB: ${DB_NAME:-axion}
+      POSTGRES_USER: ${DB_MIGRATION_USER:-axion_owner}
+      POSTGRES_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set the migration password in your environment}
+      AXION_DB_USER: ${DB_USER:-axion_app}
+      AXION_DB_PASSWORD: ${DB_PASSWORD:?Set the runtime password in your environment}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - database-data:/var/lib/postgresql
+      - ./database/init-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  migrate:
+    build:
+      context: ./database
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      LIQUIBASE_COMMAND_URL: jdbc:postgresql://database:5432/${DB_NAME:-axion}
+      LIQUIBASE_COMMAND_USERNAME: ${DB_MIGRATION_USER:-axion_owner}
+      LIQUIBASE_COMMAND_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set the migration password in your environment}
+      LIQUIBASE_COMMAND_CHANGELOG_FILE: changelog.sql
+      LIQUIBASE_CHANGELOG_LOCK_WAIT_TIME_IN_MINUTES: "1"
+      LIQUIBASE_ANALYTICS_ENABLED: "false"
+    volumes:
+      - ./database/changelog.sql:/liquibase/changelog/changelog.sql:ro
+    command: ["update"]
+
+volumes:
+  database-data:

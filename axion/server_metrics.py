@@ -30,10 +30,10 @@ class ServerMetrics:
                                             ["operation", "outcome"], registry=registry)
         self.operation_in_flight = Gauge("application_operations_in_flight", "Active run operations",
                                          ["operation"], registry=registry)
-        self.dependencies = Counter("application_dependency_requests_total", "Simulator invocations",
+        self.dependencies = Counter("application_dependency_requests_total", "Dependency calls",
                                     ["dependency", "operation", "outcome"], registry=registry)
         self.dependency_duration = Histogram(
-            "application_dependency_request_duration_seconds", "Simulator invocation duration",
+            "application_dependency_request_duration_seconds", "Dependency call duration",
             ["dependency", "operation", "outcome"], registry=registry,
         )
         self.websockets = Counter("axion_websocket_sessions_total", "WebSocket sessions by event",

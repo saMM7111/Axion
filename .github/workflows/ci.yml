@@ -26,3 +26,16 @@ jobs:
         run: |
           uv export --locked --all-extras --no-emit-project -o "$RUNNER_TEMP/axion-requirements.txt" --quiet
           uv run --locked --all-extras pip-audit --disable-pip --require-hashes -r "$RUNNER_TEMP/axion-requirements.txt"
+      - name: Verify PostgreSQL migrations and persisted runs
+        run: |
+          export DB_HOST=127.0.0.1 DB_PORT=55432 DB_NAME=axion DB_USER=axion_app
+          export DB_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          export DB_MIGRATION_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::$DB_PASSWORD"
+          echo "::add-mask::$DB_MIGRATION_PASSWORD"
+          trap 'docker compose -p axion-ci down --volumes' EXIT
+          docker compose -p axion-ci up -d --wait --wait-timeout 70 database
+          docker compose -p axion-ci run --rm --no-deps --build migrate validate
+          docker compose -p axion-ci run --rm --no-deps migrate update
+          docker compose -p axion-ci run --rm --no-deps migrate update
+          AXION_TEST_POSTGRES=1 uv run --locked --all-extras pytest -q tests/test_postgres.py

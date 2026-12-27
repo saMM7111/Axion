@@ -82,6 +82,42 @@ The service reads them at startup. Restart the process after changing one.
 | `AXION_RUN_DIR` | `results/api` | Writable path to the local run history. |
 | `APP_COMMIT` | `local` | Build revision reported in the metrics. |
 
+### Use PostgreSQL for run history
+
+The default API uses local files. To use PostgreSQL, start the Compose database
+and run the Liquibase service once before starting the API. Set the runtime and
+migration passwords in your shell from your local secret source. Use the same
+values when reusing the database volume.
+
+```sh
+export DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=axion DB_USER=axion_app
+docker compose up -d --wait database
+docker compose run --rm migrate validate
+docker compose run --rm migrate update
+uv run --locked --extra server python -m axion.api
+```
+
+Compose creates distinct migration and runtime roles on a fresh volume. Liquibase
+owns application schema changes. The API stores results, signal decisions and
+per-lane observations transactionally. Raw SUMO artifacts stay in `AXION_RUN_DIR`.
+Use one API process per database and keep its artifact directory available across restarts.
+Existing file-backed history remains accessible by running with the database
+variables unset.
+
+| Setting | Source and use |
+| --- | --- |
+| `DB_HOST` | Required PostgreSQL host for database mode. Use `127.0.0.1` with local Compose. |
+| `DB_PORT` | Optional TCP port from 1 to 65535. Defaults to 5432. |
+| `DB_NAME` | Required database name for the API. Compose defaults to `axion`. |
+| `DB_USER` | Required runtime account for the API. Compose defaults to `axion_app`. |
+| `DB_PASSWORD` | Required runtime secret supplied to the API and local database bootstrap. |
+| `DB_MIGRATION_USER` | Compose migration account. Defaults to `axion_owner`. |
+| `DB_MIGRATION_PASSWORD` | Required migration secret for Compose. The API only uses the runtime secret. |
+
+Configuration is read at startup. All values except the passwords are
+non-sensitive. Apply schema corrections with new changesets. The initial schema
+is additive, so code rollback can retain its tables.
+
 ## Inspect recorded video
 
 Install the optional vision dependencies and place the model and video under

@@ -3,7 +3,7 @@
 import csv
 import json
 import logging
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Lock, Thread
@@ -13,22 +13,10 @@ from uuid import UUID, uuid4
 
 from .server_metrics import ServerMetrics
 from .simulation import Experiment, ExperimentCancelled, StepSnapshot, run_experiment
+from .run_store import PostgresRunStore, RunState
 
 logger = logging.getLogger(__name__)
 ACTIVE_STATES = {"running", "cancelling"}
-
-
-@dataclass(frozen=True)
-class RunState:
-    id: str
-    experiment: dict
-    status: str
-    created_at: str
-    request_id: str
-    finished_at: str | None = None
-    failure_reason: str | None = None
-    result: dict | None = None
-    snapshot: dict | None = None
 
 
 class RunUnavailable(Exception):
@@ -36,9 +24,10 @@ class RunUnavailable(Exception):
 
 
 class RunService:
-    def __init__(self, root: Path, metrics: ServerMetrics) -> None:
+    def __init__(self, root: Path, metrics: ServerMetrics, store: PostgresRunStore | None = None) -> None:
         self.root = root
         self.metrics = metrics
+        self.store = store
         self.lock = Lock()
         self.started = False
         self.accepting = False
@@ -50,6 +39,23 @@ class RunService:
         self.root.mkdir(parents=True, exist_ok=True)
         with TemporaryFile(dir=self.root):
             pass
+        runs = self.store.load() if self.store is not None else self._read_local_history()
+        for run in runs:
+            if run.status in ACTIVE_STATES:
+                result = self.root / run.id / "output" / "run.json"
+                recovered = json.loads(result.read_text(encoding="utf-8")) if result.is_file() else None
+                run = replace(
+                    run, status="completed" if recovered is not None else "failed",
+                    finished_at=datetime.now(UTC).isoformat(), result=recovered,
+                    failure_reason=None if recovered is not None else "service_restarted",
+                )
+                self._save(run)
+            self.runs[run.id] = run
+        self.accepting = True
+        self.started = True
+
+    def _read_local_history(self) -> list[RunState]:
+        runs = []
         for file in self.root.glob("*/state.json"):
             try:
                 run_id = str(UUID(file.parent.name))
@@ -58,20 +64,13 @@ class RunService:
             run = RunState(**json.loads(file.read_text(encoding="utf-8")))
             if run.id != run_id:
                 raise ValueError("Run history ID does not match its directory")
-            if run.status in ACTIVE_STATES:
-                result = file.parent / "output" / "run.json"
-                recovered = json.loads(result.read_text(encoding="utf-8")) if result.is_file() else None
-                run = replace(
-                    run, status="completed" if recovered is not None else "failed",
-                    finished_at=datetime.now(UTC).isoformat(), result=recovered,
-                    failure_reason=None if recovered is not None else "service_restarted",
-                )
-                self._save(run)
-            self.runs[run_id] = run
-        self.accepting = True
-        self.started = True
+            runs.append(run)
+        return runs
 
     def _save(self, run: RunState) -> None:
+        if self.store is not None:
+            self.store.save(run, self.root / run.id / "output")
+            return
         path = self.root / run.id / "state.json"
         pending = path.with_suffix(".tmp")
         pending.write_text(json.dumps(asdict(run)) + "\n", encoding="utf-8")
@@ -167,6 +166,8 @@ class RunService:
         run = self.get(run_id)
         if run["status"] != "completed":
             raise RunUnavailable
+        if self.store is not None:
+            return self.store.decisions(str(run_id))
         with (self.root / str(run_id) / "output" / "decisions.csv").open(encoding="utf-8", newline="") as file:
             return list(csv.DictReader(file))
 

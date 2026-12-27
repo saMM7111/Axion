@@ -20,6 +20,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .logging import configure_console_logging
 from .run_service import ACTIVE_STATES, RunService, RunUnavailable
+from .run_store import DatabaseSettings, PostgresRunStore, StorageUnavailable
 from .server_metrics import ServerMetrics
 from .simulation import CONTROLLERS, DURATION_SECONDS, Experiment
 
@@ -35,6 +36,7 @@ class ServerSettings:
     root: Path = Path("results/api")
     host: str = "127.0.0.1"
     port: int = 8000
+    database: DatabaseSettings | None = None
 
     @classmethod
     def from_environment(cls) -> "ServerSettings":
@@ -42,6 +44,7 @@ class ServerSettings:
             Path(os.environ.get("AXION_RUN_DIR", "results/api")),
             os.environ.get("APP_HOST", "127.0.0.1"),
             int(os.environ.get("APP_PORT", "8000")),
+            DatabaseSettings.from_environment(),
         )
         if settings.host not in LOCAL_HOSTS:
             raise ValueError("APP_HOST must be localhost or 127.0.0.1")
@@ -70,7 +73,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     with (Path(__file__).resolve().parents[1] / "pyproject.toml").open("rb") as file:
         version = load(file)["project"]["version"]
     metrics = ServerMetrics(version, os.environ.get("APP_COMMIT", "local"))
-    service = RunService(settings.root, metrics)
+    store = PostgresRunStore(settings.database, metrics) if settings.database is not None else None
+    service = RunService(settings.root, metrics, store)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -127,10 +131,13 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
 
     @app.get("/health/ready")
     async def ready():
-        return JSONResponse(
-            {"status": "ok" if service.accepting else "not_ready", "probe": "readiness"},
-            status_code=200 if service.accepting else 503,
-        )
+        available = service.accepting
+        response = {"probe": "readiness"}
+        if available and store is not None:
+            available = await asyncio.to_thread(store.ready)
+            response["checks"] = {"database": "ok" if available else "unavailable"}
+        response["status"] = "ok" if available else "not_ready"
+        return JSONResponse(response, status_code=200 if available else 503)
 
     @app.get("/health/live")
     async def live():
@@ -152,6 +159,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
             )
         except RunUnavailable:
             raise HTTPException(503, "Simulation worker is busy or draining") from None
+        except StorageUnavailable:
+            raise HTTPException(503, "Run storage is unavailable") from None
 
     @app.get("/api/runs")
     def history():
@@ -170,6 +179,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
             return service.cancel(run_id)
         except KeyError:
             raise HTTPException(404, "Run not found") from None
+        except StorageUnavailable:
+            raise HTTPException(503, "Run storage is unavailable") from None
 
     @app.get("/api/runs/{run_id}/decisions")
     def decisions(run_id: UUID):
@@ -179,6 +190,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
             raise HTTPException(404, "Run not found") from None
         except RunUnavailable:
             raise HTTPException(409, "Decisions are available after completion") from None
+        except StorageUnavailable:
+            raise HTTPException(503, "Run storage is unavailable") from None
 
     @app.websocket("/api/runs/{run_id}/stream")
     async def stream(websocket: WebSocket, run_id: UUID):

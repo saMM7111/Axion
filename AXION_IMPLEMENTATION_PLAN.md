@@ -72,6 +72,15 @@ readiness, startup and liveness probes, JSON request logs and Prometheus metrics
 Step 7 still needs PostgreSQL with Liquibase, exported traces and verification
 of shutdown under simulator or dependency stalls.
 
+### December 27 · PostgreSQL run persistence
+
+Liquibase validated and applied the initial seven-table schema with a separate
+migration account. A repeat update applied no changes. The API persisted a
+120-second SUMO run with 480 lane observations and recovered its result and
+decisions in a fresh API process. File-backed runs still work without database
+configuration. Exported traces, stalled shutdown verification and the dashboard
+remain open.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.
