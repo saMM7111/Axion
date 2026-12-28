@@ -16,7 +16,9 @@ from axion.simulation import ExperimentCancelled
 def test_run_stream_reconnect_and_restart_history(tmp_path: Path) -> None:
     settings = ServerSettings(root=tmp_path)
     with TestClient(create_app(settings), base_url="http://localhost") as client:
-        response = client.post("/api/runs", json={"controller": "adaptive", "duration_seconds": 120})
+        response = client.post("/api/runs", json={
+            "controller": "adaptive", "duration_seconds": 120, "demand_scale": 1.5,
+        })
         assert response.status_code == 202
         run = response.json()
         assert response.headers["x-request-id"] == run["request_id"]
@@ -28,8 +30,11 @@ def test_run_stream_reconnect_and_restart_history(tmp_path: Path) -> None:
                 pass
         assert completed["status"] == "completed"
         assert completed["result"]["completed_trips"] > 0
+        assert completed["result"]["demand_scale"] == 1.5
         assert completed["snapshot"]["time_seconds"] == 120
         assert len(completed["snapshot"]["observations"]) == 4
+        assert set(completed["snapshot"]["signals"]) == {"north", "east", "south", "west"}
+        assert (tmp_path / run["id"] / "output" / "demand.rou.xml").is_file()
         assert client.get(f"{resource}/decisions").json()[0]["reason"]
 
     with TestClient(create_app(settings), base_url="http://localhost") as client:
@@ -69,6 +74,7 @@ def test_probes_validation_origin_and_metrics(tmp_path: Path) -> None:
         assert client.get("/health/ready").json() == {"status": "ok", "probe": "readiness"}
         assert client.get("/health/live").json() == {"status": "ok", "probe": "liveness"}
         assert client.post("/api/runs", json={"seed": -1}).status_code == 422
+        assert client.post("/api/runs", json={"demand_scale": 4}).status_code == 422
         assert client.post("/api/runs", json={}, headers={"Origin": "https://outside.invalid"}).status_code == 403
         assert client.get("/api/scenarios").json()[0]["controllers"] == ["fixed", "actuated", "queue", "adaptive"]
         assert client.get("/api/runs/00000000-0000-0000-0000-000000000000").status_code == 404

@@ -1,0 +1,37 @@
+import { expect, test } from "@playwright/test";
+
+test("sets demand, starts a simulation, and recovers results after reload", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Traffic command center" })).toBeVisible();
+  await expect(page.getByText("API ready")).toBeVisible();
+  await page.getByLabel("Demand multiplier").fill("1.5");
+  await page.getByRole("button", { name: "Start simulation" }).click();
+  await expect(page.locator("#lab").getByText("Completed", { exact: true })).toBeVisible();
+  await expect(page.locator(".decision-list li").first()).toBeVisible();
+  await expect(page.getByRole("img", { name: /Mean wait per completed trip/ })).toBeVisible();
+  await expect(page.locator(".history tbody")).toContainText("1.5×");
+
+  await page.reload();
+  await expect(page.locator("#lab").getByText("Completed", { exact: true })).toBeVisible();
+  await expect(page.locator(".history tbody")).toContainText("Adaptive");
+  await expect(page.locator(".decision-list li").first()).toBeVisible();
+});
+
+test("opens and scrubs recorded observations at a mobile viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByLabel("Open observations CSV").setInputFiles({
+    name: "observations.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      "time_seconds,junction,approach,vehicles,queued,wait_seconds,source,quality\n"
+      + "0,sample,south,3,2,9,recorded_video,0.8\n1,sample,south,4,3,17,recorded_video,0.8\n",
+    ),
+  });
+  const replay = page.locator("#replay");
+  await expect(replay.getByText("Recorded video", { exact: true })).toBeVisible();
+  await expect(replay.locator("tbody")).toContainText("9.0 s");
+  await replay.getByRole("slider").fill("1");
+  await expect(replay.locator("tbody")).toContainText("17.0 s");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

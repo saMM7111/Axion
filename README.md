@@ -61,7 +61,7 @@ SUMO output files. Run one API process per directory.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/scenarios` | List supported scenarios and controllers. |
-| `POST /api/runs` | Start a run. Accepts `scenario`, `controller`, `seed` and `duration_seconds`. |
+| `POST /api/runs` | Start a run. Accepts `scenario`, `controller`, `seed`, `duration_seconds` and `demand_scale`. |
 | `GET /api/runs` | Show the 50 most recent runs. |
 | `GET /api/runs/{id}` | Read run status, latest simulator snapshot and completed result. |
 | `POST /api/runs/{id}/cancel` | Stop an active run at a simulation step boundary. |
@@ -117,6 +117,26 @@ variables unset.
 Configuration is read at startup. All values except the passwords are
 non-sensitive. Apply schema corrections with new changesets. The initial schema
 is additive, so code rollback can retain its tables.
+
+## Open the dashboard
+
+Install Node.js 24 and build the React client before starting the API.
+
+```sh
+npm --prefix dashboard ci
+npm --prefix dashboard run build
+uv sync --locked --extra server
+uv run --locked --extra server python -m axion.api
+```
+
+Open the [Axion dashboard](http://127.0.0.1:8000/). The simulation lab accepts a
+controller, seed, duration and demand multiplier from 0.25× to 3×. The intersection
+shows the latest SUMO queues and signal state. To compare mean wait, run different
+controllers with identical scenario, seed, duration and demand. Recorded replay
+opens an exported `observations.csv` in the browser and displays it separately.
+
+For development, run `npm --prefix dashboard run dev` with the API running. Vite
+proxies requests and WebSockets to the local API port set by `APP_PORT`.
 
 ## Inspect recorded video
 
@@ -211,6 +231,7 @@ All options are local and non-sensitive. Axion reads them once at launch.
 | `--controller` | `fixed` | `fixed`, `actuated`, `queue`, `adaptive` or `all` |
 | `--seed` | `42` | Integer from 0 through 2147483647 |
 | `--seconds` | `1800` | Integer from 1 through 1800 |
+| `--demand-scale` | `1` | Multiplier from 0.25 to 3 for each arrival probability |
 | `--output` | Required | Path to a new directory |
 
 See the [implementation plan](AXION_IMPLEMENTATION_PLAN.md) for later milestones and

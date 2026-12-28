@@ -39,6 +39,7 @@ class Experiment:
     controller: str
     seed: int
     duration_seconds: int = DURATION_SECONDS
+    demand_scale: float = 1.0
 
     def __post_init__(self) -> None:
         if self.controller not in CONTROLLERS:
@@ -47,6 +48,8 @@ class Experiment:
             raise ValueError("seed must be between 0 and 2147483647")
         if not 1 <= self.duration_seconds <= DURATION_SECONDS:
             raise ValueError(f"seconds must be between 1 and {DURATION_SECONDS}")
+        if not 0.25 <= self.demand_scale <= 3:
+            raise ValueError("demand scale must be between 0.25 and 3")
 
 
 class ExperimentCancelled(Exception):
@@ -60,6 +63,7 @@ class StepSnapshot:
     signal_state: str
     reason: str
     observations: tuple[Observation, ...]
+    signals: dict[str, str]
 
 
 def binary(name: str) -> str:
@@ -123,7 +127,7 @@ def run_steps(
     traffic_light = connection.trafficlight
     custom = config.controller in CUSTOM_CONTROLLERS
     ordered_approaches = ()
-    if custom:
+    if custom or on_step is not None:
         links = traffic_light.getControlledLinks(JUNCTION)
         if any(len(group) != 1 or THROUGH_LINKS.get(group[0][0]) != group[0][1] for group in links):
             raise ValueError("The four-way controller requires one straight movement per signal")
@@ -202,7 +206,8 @@ def run_steps(
                     obs.wait_seconds, signal, obs.arrivals, obs.source, obs.age_seconds, obs.quality,
                 ])
             if on_step is not None:
-                on_step(StepSnapshot(second + 1, JUNCTION, signal, reason, tuple(step_observations)))
+                signals = dict(zip(ordered_approaches, signal, strict=True))
+                on_step(StepSnapshot(second + 1, JUNCTION, signal, reason, tuple(step_observations), signals))
     return collisions
 
 
@@ -221,6 +226,15 @@ def run_experiment(
     if cancelled is not None and cancelled():
         raise ExperimentCancelled
 
+    routes = SCENARIO / "demand.rou.xml"
+    if config.demand_scale != 1:
+        demand = ElementTree.parse(routes)
+        for flow in demand.getroot().findall("flow"):
+            probability = float(flow.attrib["probability"]) * config.demand_scale
+            flow.set("probability", str(min(1, probability)))
+        routes = output / routes.name
+        demand.write(routes, encoding="utf-8", xml_declaration=True)
+
     logger.info(
         "Started SUMO %s experiment with seed %s", config.controller, config.seed,
         extra={"event": "experiment_started"},
@@ -230,7 +244,7 @@ def run_experiment(
             [
                 binary("sumo"),
                 "--net-file", str(network),
-                "--route-files", str(SCENARIO / "demand.rou.xml"),
+                "--route-files", str(routes),
                 "--begin", "0",
                 "--end", str(config.duration_seconds),
                 "--step-length", "1",
@@ -257,6 +271,7 @@ def run_experiment(
         "controller": config.controller,
         "seed": config.seed,
         "duration_seconds": config.duration_seconds,
+        "demand_scale": config.demand_scale,
         "sumo_version": simulator_version,
         "traci_protocol_version": api_version,
         "collision_vehicle_events": collisions,
@@ -272,8 +287,10 @@ def run_experiment(
     return result
 
 
-def compare_experiments(seed: int, duration_seconds: int, output: Path) -> None:
-    configs = [Experiment(controller, seed, duration_seconds) for controller in CONTROLLERS]
+def compare_experiments(
+    seed: int, duration_seconds: int, output: Path, *, demand_scale: float = 1.0
+) -> None:
+    configs = [Experiment(controller, seed, duration_seconds, demand_scale) for controller in CONTROLLERS]
     output.mkdir(parents=True, exist_ok=False)
     runs = [run_experiment(config, output / config.controller) for config in configs]
     # Compare demand by vehicle ID, including unfinished and undeparted vehicles.

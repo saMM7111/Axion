@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -59,6 +60,7 @@ class RunRequest(BaseModel):
     controller: str = Field(default="fixed", max_length=16)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
     duration_seconds: int = Field(default=DURATION_SECONDS, ge=1, le=DURATION_SECONDS)
+    demand_scale: float = Field(default=1.0, ge=0.25, le=3)
 
     @field_validator("controller")
     @classmethod
@@ -70,7 +72,8 @@ class RunRequest(BaseModel):
 
 def create_app(settings: ServerSettings | None = None) -> FastAPI:
     settings = settings or ServerSettings.from_environment()
-    with (Path(__file__).resolve().parents[1] / "pyproject.toml").open("rb") as file:
+    project_root = Path(__file__).resolve().parents[1]
+    with (project_root / "pyproject.toml").open("rb") as file:
         version = load(file)["project"]["version"]
     metrics = ServerMetrics(version, os.environ.get("APP_COMMIT", "local"))
     store = PostgresRunStore(settings.database, metrics) if settings.database is not None else None
@@ -155,7 +158,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     def submit(body: RunRequest, request: Request):
         try:
             return service.submit(
-                Experiment(body.controller, body.seed, body.duration_seconds), request.state.request_id,
+                Experiment(body.controller, body.seed, body.duration_seconds, body.demand_scale),
+                request.state.request_id,
             )
         except RunUnavailable:
             raise HTTPException(503, "Simulation worker is busy or draining") from None
@@ -244,6 +248,9 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                 "event": "websocket_closed", "requestId": view["request_id"],
             })
 
+    dashboard = project_root / "dashboard" / "dist"
+    if (dashboard / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=dashboard, html=True), name="dashboard")
     return app
 
 

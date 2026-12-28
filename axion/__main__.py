@@ -13,11 +13,13 @@ def main() -> int:
     parser.add_argument("--controller", choices=(*CONTROLLERS, "all"), default="fixed")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--seconds", type=int, default=DURATION_SECONDS)
+    parser.add_argument("--demand-scale", type=float, default=1)
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
     args = parser.parse_args()
     try:
         config = Experiment(
-            "fixed" if args.controller == "all" else args.controller, args.seed, args.seconds
+            "fixed" if args.controller == "all" else args.controller, args.seed, args.seconds,
+            args.demand_scale,
         )
     except ValueError as error:
         parser.error(str(error))
@@ -26,7 +28,9 @@ def main() -> int:
     logger = logging.getLogger("axion")
     try:
         if args.controller == "all":
-            compare_experiments(config.seed, config.duration_seconds, args.output)
+            compare_experiments(
+                config.seed, config.duration_seconds, args.output, demand_scale=config.demand_scale,
+            )
         else:
             run_experiment(config, args.output)
     except Exception:

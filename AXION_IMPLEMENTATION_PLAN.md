@@ -81,6 +81,16 @@ decisions in a fresh API process. File-backed runs still work without database
 configuration. Exported traces, stalled shutdown verification and the dashboard
 remain open.
 
+### December 28 · Traffic dashboard
+
+The React dashboard runs simulations through FastAPI and displays the latest
+WebSocket queues, signal states and decisions. The lab supports demand changes,
+and the analysis chart compares runs with matched inputs. Recorded-video
+observations can be opened and scrubbed independently in the browser. System
+probes, failed runs and completed results are visible. Browser verification
+covered a demand-scaled run, result recovery after reload and mobile replay.
+The four-junction scenarios and a recorded MVP demo remain open.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.

@@ -39,3 +39,16 @@ jobs:
           docker compose -p axion-ci run --rm --no-deps migrate update
           docker compose -p axion-ci run --rm --no-deps migrate update
           AXION_TEST_POSTGRES=1 uv run --locked --all-extras pytest -q tests/test_postgres.py
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Build and verify the dashboard
+        working-directory: dashboard
+        run: |
+          npm ci --no-fund
+          npm audit --audit-level=moderate
+          npm run build
+          npx playwright install --with-deps chromium
+          npm test
