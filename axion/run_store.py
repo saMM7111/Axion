@@ -8,6 +8,7 @@ from pathlib import Path
 from time import perf_counter
 
 import psycopg
+from opentelemetry.trace import SpanKind, StatusCode, Tracer, get_tracer
 from psycopg.types.json import Jsonb
 
 from .server_metrics import ServerMetrics
@@ -54,30 +55,37 @@ class StorageUnavailable(OSError):
 
 
 class PostgresRunStore:
-    def __init__(self, config: DatabaseSettings, metrics: ServerMetrics) -> None:
+    def __init__(self, config: DatabaseSettings, metrics: ServerMetrics, tracer: Tracer | None = None) -> None:
         self.config = config
         self.metrics = metrics
+        self.tracer = tracer or get_tracer("axion")
 
     @contextmanager
     def connection(self, operation: str):
         started = perf_counter()
         outcome = "error"
         config = self.config
-        try:
-            with psycopg.connect(
-                host=config.host, port=config.port, dbname=config.name, user=config.user,
-                password=config.password, connect_timeout=2,
-                options="-c statement_timeout=2000 -c timezone=UTC",
-            ) as connection:
-                yield connection
-            outcome = "success"
-        except psycopg.Error as error:
-            raise StorageUnavailable("PostgreSQL operation failed") from error
-        finally:
-            self.metrics.dependencies.labels("postgres", operation, outcome).inc()
-            self.metrics.dependency_duration.labels("postgres", operation, outcome).observe(
-                perf_counter() - started
-            )
+        with self.tracer.start_as_current_span(
+            f"postgres.{operation}", kind=SpanKind.CLIENT, attributes={"db.system.name": "postgresql"},
+            record_exception=False, set_status_on_exception=False,
+        ) as span:
+            try:
+                with psycopg.connect(
+                    host=config.host, port=config.port, dbname=config.name, user=config.user,
+                    password=config.password, connect_timeout=2,
+                    options="-c statement_timeout=2000 -c timezone=UTC",
+                ) as connection:
+                    yield connection
+                outcome = "success"
+            except psycopg.Error as error:
+                span.set_status(StatusCode.ERROR)
+                raise StorageUnavailable("PostgreSQL operation failed") from error
+            finally:
+                span.set_attribute("axion.outcome", outcome)
+                self.metrics.dependencies.labels("postgres", operation, outcome).inc()
+                self.metrics.dependency_duration.labels("postgres", operation, outcome).observe(
+                    perf_counter() - started
+                )
 
     def ready(self) -> bool:
         try:

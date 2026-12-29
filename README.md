@@ -81,6 +81,17 @@ The service reads them at startup. Restart the process after changing one.
 | `APP_PORT` | `8000` | Port from 1 to 65535. |
 | `AXION_RUN_DIR` | `results/api` | Writable path to the local run history. |
 | `APP_COMMIT` | `local` | Build revision reported in the metrics. |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Unset | Full HTTP(S) OTLP trace endpoint, for example `http://127.0.0.1:4318/v1/traces`. |
+
+Set the trace endpoint to export API requests, WebSocket sessions, simulation runs
+and PostgreSQL operations. JSON logs within a span carry `traceId` and `spanId`.
+Trace export is off by default. Trace attributes omit request payloads and
+database connection details.
+
+During shutdown, the API gives the active run a brief window to finish before
+requesting cancellation. It times out unresponsive TraCI commands and kills a
+SUMO child that does not exit. See `sumo.log` in the run output for simulator
+diagnostics.
 
 ### Use PostgreSQL for run history
 

@@ -89,7 +89,17 @@ and the analysis chart compares runs with matched inputs. Recorded-video
 observations can be opened and scrubbed independently in the browser. System
 probes, failed runs and completed results are visible. Browser verification
 covered a demand-scaled run, result recovery after reload and mobile replay.
-The four-junction scenarios and a recorded MVP demo remain open.
+The 18-second recording is in `results/dashboard-demo-20261228/axion-dashboard.webm`
+on the development machine. The public release walkthrough remains open.
+
+### December 29 · Traces and simulator shutdown
+
+The API can export OTLP spans for requests, WebSocket sessions, simulations and
+PostgreSQL operations. A loopback collector verified trace propagation from a
+submitted request into the SUMO worker. A stalled TraCI test verified that the
+unresponsive child exits, and an API restart test verified that cancellation
+survives shutdown. The local Docker Compose release and four-junction scenarios
+remain open.
 
 ## Scope and finish line
 

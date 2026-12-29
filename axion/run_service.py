@@ -3,6 +3,7 @@
 import csv
 import json
 import logging
+from contextvars import copy_context
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,8 @@ from threading import Event, Lock, Thread
 from tempfile import TemporaryFile
 from time import perf_counter
 from uuid import UUID, uuid4
+
+from opentelemetry.trace import StatusCode, Tracer, get_current_span
 
 from .server_metrics import ServerMetrics
 from .simulation import Experiment, ExperimentCancelled, StepSnapshot, run_experiment
@@ -24,10 +27,13 @@ class RunUnavailable(Exception):
 
 
 class RunService:
-    def __init__(self, root: Path, metrics: ServerMetrics, store: PostgresRunStore | None = None) -> None:
+    def __init__(
+        self, root: Path, metrics: ServerMetrics, tracer: Tracer, store: PostgresRunStore | None = None,
+    ) -> None:
         self.root = root
         self.metrics = metrics
         self.store = store
+        self.tracer = tracer
         self.lock = Lock()
         self.started = False
         self.accepting = False
@@ -87,7 +93,7 @@ class RunService:
             self._save(run)
             self.runs[run_id] = run
             stop = Event()
-            worker = Thread(target=self._execute, args=(run, experiment, stop), daemon=True)
+            worker = Thread(target=copy_context().run, args=(self._execute, run, experiment, stop), daemon=True)
             self.active = run_id, stop, worker
             self.latest = None
             worker.start()
@@ -98,6 +104,13 @@ class RunService:
             self.latest = snapshot
 
     def _execute(self, run: RunState, experiment: Experiment, stop: Event) -> None:
+        with self.tracer.start_as_current_span(
+            "simulation.run", attributes={"axion.controller": experiment.controller},
+            record_exception=False, set_status_on_exception=False,
+        ):
+            self._run(run, experiment, stop)
+
+    def _run(self, run: RunState, experiment: Experiment, stop: Event) -> None:
         start = perf_counter()
         active = self.metrics.operation_in_flight.labels("run_simulation")
         active.inc()
@@ -132,6 +145,10 @@ class RunService:
             self.active = None
         self.metrics.operations.labels("run_simulation", outcome).inc()
         self.metrics.operation_duration.labels("run_simulation", outcome).observe(elapsed)
+        span = get_current_span()
+        span.set_attribute("axion.outcome", outcome)
+        if outcome == "error":
+            span.set_status(StatusCode.ERROR)
         logger.info("Simulation run %s", finished.status, extra={
             "event": "simulation_finished", "requestId": run.request_id, "operation": "run_simulation",
         })
@@ -172,12 +189,19 @@ class RunService:
             return list(csv.DictReader(file))
 
     def shutdown(self, timeout: float) -> bool:
-        with self.lock:
-            self.accepting = False
-            self.metrics.draining.set(1)
+        deadline = perf_counter() + timeout
+        self.accepting = False
+        self.metrics.draining.set(1)
+        if not self.lock.acquire(timeout=timeout):
+            return False
+        try:
             if self.active is None:
                 return True
             _, stop, worker = self.active
+        finally:
+            self.lock.release()
+        worker.join(min(2, timeout / 4, max(0, deadline - perf_counter())))
+        if worker.is_alive():
             stop.set()
-        worker.join(timeout)
+            worker.join(max(0, deadline - perf_counter()))
         return not worker.is_alive()

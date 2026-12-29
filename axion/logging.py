@@ -15,7 +15,7 @@ class JsonFormatter(logging.Formatter):
             "event": getattr(record, "event", "log"),
             "message": record.getMessage(),
         }
-        for field in ("requestId", "method", "url", "responseStatus", "responseTime", "operation"):
+        for field in ("requestId", "traceId", "spanId", "method", "url", "responseStatus", "responseTime", "operation"):
             if hasattr(record, field):
                 event[field] = getattr(record, field)
         if record.exc_info:
@@ -26,7 +26,9 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(event)
 
 
-def configure_console_logging() -> None:
+def configure_console_logging(log_filter: logging.Filter | None = None) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
+    if log_filter is not None:
+        handler.addFilter(log_filter)
     logging.basicConfig(level=logging.INFO, handlers=[handler])

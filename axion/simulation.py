@@ -4,12 +4,15 @@ import csv
 import json
 import logging
 import os
+import socket
 import subprocess
 from collections import deque
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean
+from time import monotonic, sleep
 from xml.etree import ElementTree
 
 import sumo
@@ -31,6 +34,9 @@ JUNCTION = "junction"
 DURATION_SECONDS = 1800
 CONTROLLERS = ("fixed", "actuated", *CUSTOM_CONTROLLERS)
 TIMING = Timing()
+SUMO_START_TIMEOUT = 6
+SUMO_IO_TIMEOUT = 2
+SUMO_EXIT_TIMEOUT = 2
 logger = logging.getLogger(__name__)
 
 
@@ -87,10 +93,54 @@ def build_network(network: Path, controller: str) -> None:
         ],
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=8,
     )
     if result.returncode:
         raise RuntimeError(f"netconvert failed with exit code {result.returncode}: {result.stderr}")
+
+
+@contextmanager
+def sumo_connection(
+    command: list[str], log: Path, cancelled: Callable[[], bool] | None = None
+):
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    with log.open("w", encoding="utf-8") as stream:
+        process = subprocess.Popen(
+            [*command, "--remote-port", str(port)], stdout=stream, stderr=subprocess.STDOUT,
+        )
+        connection = None
+        deadline = monotonic() + SUMO_START_TIMEOUT
+        try:
+            while connection is None:
+                if cancelled is not None and cancelled():
+                    raise ExperimentCancelled
+                if process.poll() is not None:
+                    raise RuntimeError("SUMO exited during startup. See sumo.log for details.")
+                try:
+                    connection = traci.connect(host="127.0.0.1", port=port, numRetries=0, proc=process)
+                except (traci.FatalTraCIError, traci.TraCIException) as error:
+                    if monotonic() >= deadline:
+                        raise TimeoutError("SUMO did not accept a TraCI connection") from error
+                    sleep(0.05)
+            # TraCI 1.29 exposes its socket without a public read-timeout setter.
+            connection._socket.settimeout(SUMO_IO_TIMEOUT)
+            yield connection
+        finally:
+            try:
+                if connection is not None:
+                    connection.close(wait=False)
+            except (traci.FatalTraCIError, traci.TraCIException, OSError):
+                logger.warning("SUMO did not acknowledge its close request", extra={"event": "sumo_close_failed"})
+            finally:
+                try:
+                    process.wait(timeout=SUMO_EXIT_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=SUMO_EXIT_TIMEOUT)
+        if process.returncode:
+            raise RuntimeError("SUMO did not exit cleanly. See sumo.log for details.")
 
 
 def summarize_trips(tripinfo: Path) -> dict[str, int | float | None]:
@@ -239,30 +289,24 @@ def run_experiment(
         "Started SUMO %s experiment with seed %s", config.controller, config.seed,
         extra={"event": "experiment_started"},
     )
-    with (output / "sumo.log").open("w", encoding="utf-8") as simulator_log:
-        api_version, simulator_version = traci.start(
-            [
-                binary("sumo"),
-                "--net-file", str(network),
-                "--route-files", str(routes),
-                "--begin", "0",
-                "--end", str(config.duration_seconds),
-                "--step-length", "1",
-                "--seed", str(config.seed),
-                "--no-step-log", "true",
-                "--no-duration-log", "true",
-                "--time-to-teleport", "-1",
-                "--tripinfo-output", str(tripinfo),
-                "--tripinfo-output.write-unfinished", "true",
-                "--tripinfo-output.write-undeparted", "true",
-            ],
-            numRetries=5,
-            stdout=simulator_log,
-        )
-        try:
-            collisions = run_steps(traci.getConnection(), config, output, on_step, cancelled)
-        finally:
-            traci.close()
+    command = [
+        binary("sumo"),
+        "--net-file", str(network),
+        "--route-files", str(routes),
+        "--begin", "0",
+        "--end", str(config.duration_seconds),
+        "--step-length", "1",
+        "--seed", str(config.seed),
+        "--no-step-log", "true",
+        "--no-duration-log", "true",
+        "--time-to-teleport", "-1",
+        "--tripinfo-output", str(tripinfo),
+        "--tripinfo-output.write-unfinished", "true",
+        "--tripinfo-output.write-undeparted", "true",
+    ]
+    with sumo_connection(command, output / "sumo.log", cancelled) as connection:
+        api_version, simulator_version = connection.getVersion()
+        collisions = run_steps(connection, config, output, on_step, cancelled)
 
     if cancelled is not None and cancelled():
         raise ExperimentCancelled

@@ -8,7 +8,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from axion import run_service
+from axion import api, run_service
 from axion.api import ServerSettings, create_app
 from axion.simulation import ExperimentCancelled
 
@@ -66,6 +66,29 @@ def test_busy_run_can_be_cancelled(monkeypatch, tmp_path: Path) -> None:
                 pass
         assert view["status"] == "cancelled"
         assert client.get(f"{resource}/decisions").status_code == 409
+
+
+def test_shutdown_cancels_and_persists_active_run(monkeypatch, tmp_path: Path) -> None:
+    running = Event()
+
+    def wait_for_cancellation(config, output, *, on_step, cancelled):
+        running.set()
+        deadline = monotonic() + 5
+        while monotonic() < deadline:
+            if cancelled():
+                raise ExperimentCancelled
+            sleep(0.01)
+        raise RuntimeError("Test run was never cancelled")
+
+    monkeypatch.setattr(run_service, "run_experiment", wait_for_cancellation)
+    monkeypatch.setattr(api, "DRAIN_SECONDS", 1)
+    settings = ServerSettings(root=tmp_path)
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        run = client.post("/api/runs", json={}).json()
+        assert running.wait(1)
+
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        assert client.get(f"/api/runs/{run['id']}").json()["status"] == "cancelled"
 
 
 def test_probes_validation_origin_and_metrics(tmp_path: Path) -> None:
