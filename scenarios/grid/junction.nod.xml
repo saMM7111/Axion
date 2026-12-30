@@ -1,0 +1,14 @@
+<nodes>
+    <node id="nw" x="0" y="120" type="traffic_light"/>
+    <node id="ne" x="120" y="120" type="traffic_light"/>
+    <node id="sw" x="0" y="0" type="traffic_light"/>
+    <node id="se" x="120" y="0" type="traffic_light"/>
+    <node id="north_west" x="0" y="300"/>
+    <node id="north_east" x="120" y="300"/>
+    <node id="south_west" x="0" y="-180"/>
+    <node id="south_east" x="120" y="-180"/>
+    <node id="west_north" x="-180" y="120"/>
+    <node id="west_south" x="-180" y="0"/>
+    <node id="east_north" x="300" y="120"/>
+    <node id="east_south" x="300" y="0"/>
+</nodes>

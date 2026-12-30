@@ -109,6 +109,16 @@ loopback. Both browser smoke tests passed against the running stack. Replacing
 the app container preserved the completed run, signal decisions and SUMO
 artifacts. Next, extend the simulation to four intersections.
 
+### December 30 · Four-junction pilot
+
+The headless runner now compares all four controllers on a 2×2 grid with cars,
+trucks and buses. In a 30-minute run at development seed 42, each controller
+received 1,647 vehicle IDs and SUMO reported zero collision vehicle events.
+Actuated control had the lowest mean wait per completed trip at 19.53 seconds.
+Queue control averaged 51.68 seconds and left six vehicles unable to enter.
+Junctions ran independently. Add downstream coordination and matched-demand
+stress scenarios next, then surface the grid in the API and dashboard.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.

@@ -33,6 +33,7 @@ COPY --from=dashboard /build/dist ./dashboard/dist
 COPY pyproject.toml ./
 COPY axion ./axion
 COPY scenarios/four_way ./scenarios/four_way
+COPY scenarios/grid ./scenarios/grid
 USER 10001:10001
 EXPOSE 8000
 CMD ["python", "-m", "axion.api"]

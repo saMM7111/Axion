@@ -52,8 +52,20 @@ directory. Choose a different directory for each run.
   or waiting to enter at the end.
 
 The `all` option writes one directory per controller and emits `comparison.csv`
-after checking that all four runs saw the same vehicle IDs. Seed 42 is a development
-smoke test. Reserve separate seeds for release evaluation.
+after checking that all four runs saw the same vehicle IDs and types. Seed 42
+is a development smoke test. Reserve separate seeds for release evaluation.
+
+### Compare four intersections
+
+```sh
+uv run --locked python -m axion --scenario grid --controller all --seed 42 --output results/grid-42
+```
+
+The grid has four signalized intersections with two-way links and eight through
+routes. Cars, trucks and buses traverse two intersections on each route. Each
+signal currently uses its own lane observations. Results cover the network, and
+the decision and observation files identify each junction separately. The
+dashboard runs the original four-way scenario.
 
 ## Custom signal policies
 

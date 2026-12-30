@@ -5,7 +5,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from axion.simulation import CONTROLLERS, Experiment, run_experiment, summarize_trips
+from axion.simulation import CONTROLLERS, Experiment, compare_experiments, run_experiment, summarize_trips
 
 
 @pytest.mark.parametrize(
@@ -86,3 +86,28 @@ def test_fixed_seed_repeats_the_experiment(controller: str, tmp_path: Path) -> N
     assert run_experiment(experiment, first) == run_experiment(experiment, second)
     assert (first / "traffic.csv").read_bytes() == (second / "traffic.csv").read_bytes()
     assert (first / "decisions.csv").read_bytes() == (second / "decisions.csv").read_bytes()
+
+
+def test_grid_compares_mixed_demand_across_four_junctions(tmp_path: Path) -> None:
+    output = tmp_path / "grid"
+    compare_experiments(42, 180, output, scenario="grid")
+    with (output / "comparison.csv").open(newline="", encoding="utf-8") as file:
+        results = list(csv.DictReader(file))
+    assert [row["controller"] for row in results] == list(CONTROLLERS)
+    junctions = {"nw", "ne", "sw", "se"}
+    for result in results:
+        assert int(result["completed_trips"]) > 0
+        assert result["collision_vehicle_events"] == "0"
+        run = output / result["controller"]
+        with (run / "traffic.csv").open(newline="", encoding="utf-8") as file:
+            observations = list(csv.DictReader(file))
+        assert len(observations) == 180 * 16
+        assert {row["junction"] for row in observations} == junctions
+        with (run / "decisions.csv").open(newline="", encoding="utf-8") as file:
+            decisions = list(csv.DictReader(file))
+        assert {row["junction"] for row in decisions} == junctions
+        if result["controller"] in {"queue", "adaptive"}:
+            initial_phases = ["north_south_green", "north_south_yellow", "all_red",
+                              "east_west_green", "east_west_yellow", "all_red"]
+            for junction in junctions:
+                assert [row["phase"] for row in decisions if row["junction"] == junction][:6] == initial_phases

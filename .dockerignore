@@ -15,3 +15,5 @@
 !scenarios/
 !scenarios/four_way/
 !scenarios/four_way/*.xml
+!scenarios/grid/
+!scenarios/grid/*.xml

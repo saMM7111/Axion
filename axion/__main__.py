@@ -5,12 +5,13 @@ import logging
 from pathlib import Path
 
 from .logging import configure_console_logging
-from .simulation import CONTROLLERS, DURATION_SECONDS, Experiment, compare_experiments, run_experiment
+from .simulation import CONTROLLERS, DURATION_SECONDS, SCENARIOS, Experiment, compare_experiments, run_experiment
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run a headless Axion junction simulation.")
     parser.add_argument("--controller", choices=(*CONTROLLERS, "all"), default="fixed")
+    parser.add_argument("--scenario", choices=SCENARIOS, default="four_way")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--seconds", type=int, default=DURATION_SECONDS)
     parser.add_argument("--demand-scale", type=float, default=1)
@@ -19,7 +20,7 @@ def main() -> int:
     try:
         config = Experiment(
             "fixed" if args.controller == "all" else args.controller, args.seed, args.seconds,
-            args.demand_scale,
+            args.demand_scale, args.scenario,
         )
     except ValueError as error:
         parser.error(str(error))
@@ -30,6 +31,7 @@ def main() -> int:
         if args.controller == "all":
             compare_experiments(
                 config.seed, config.duration_seconds, args.output, demand_scale=config.demand_scale,
+                scenario=config.scenario,
             )
         else:
             run_experiment(config, args.output)

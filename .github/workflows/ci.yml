@@ -64,6 +64,7 @@ jobs:
           trap cleanup EXIT
           docker compose -p axion-release up -d --build --wait --wait-timeout 100 app
           docker compose -p axion-release exec -T app python -c 'import os; assert os.getuid() != 0'
+          docker compose -p axion-release exec -T app python -m axion --scenario grid --controller adaptive --seconds 180 --output /tmp/grid-smoke
           AXION_TEST_URL=http://127.0.0.1:8127 npm --prefix dashboard test
           docker compose -p axion-release up -d --force-recreate --no-deps --wait --wait-timeout 60 app
           curl --fail --silent --show-error http://127.0.0.1:8127/api/runs |

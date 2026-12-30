@@ -1,0 +1,18 @@
+<connections>
+    <connection from="north_west_in" to="nw_to_sw" fromLane="0" toLane="0"/>
+    <connection from="ne_to_nw" to="west_north_out" fromLane="0" toLane="0"/>
+    <connection from="sw_to_nw" to="north_west_out" fromLane="0" toLane="0"/>
+    <connection from="west_north_in" to="nw_to_ne" fromLane="0" toLane="0"/>
+    <connection from="north_east_in" to="ne_to_se" fromLane="0" toLane="0"/>
+    <connection from="east_north_in" to="ne_to_nw" fromLane="0" toLane="0"/>
+    <connection from="se_to_ne" to="north_east_out" fromLane="0" toLane="0"/>
+    <connection from="nw_to_ne" to="east_north_out" fromLane="0" toLane="0"/>
+    <connection from="nw_to_sw" to="south_west_out" fromLane="0" toLane="0"/>
+    <connection from="se_to_sw" to="west_south_out" fromLane="0" toLane="0"/>
+    <connection from="south_west_in" to="sw_to_nw" fromLane="0" toLane="0"/>
+    <connection from="west_south_in" to="sw_to_se" fromLane="0" toLane="0"/>
+    <connection from="ne_to_se" to="south_east_out" fromLane="0" toLane="0"/>
+    <connection from="east_south_in" to="se_to_sw" fromLane="0" toLane="0"/>
+    <connection from="south_east_in" to="se_to_ne" fromLane="0" toLane="0"/>
+    <connection from="sw_to_se" to="east_south_out" fromLane="0" toLane="0"/>
+</connections>

@@ -1,0 +1,26 @@
+<edges>
+    <edge id="nw_to_ne" from="nw" to="ne" numLanes="1" speed="13.89"/>
+    <edge id="ne_to_nw" from="ne" to="nw" numLanes="1" speed="13.89"/>
+    <edge id="sw_to_se" from="sw" to="se" numLanes="1" speed="13.89"/>
+    <edge id="se_to_sw" from="se" to="sw" numLanes="1" speed="13.89"/>
+    <edge id="nw_to_sw" from="nw" to="sw" numLanes="1" speed="13.89"/>
+    <edge id="sw_to_nw" from="sw" to="nw" numLanes="1" speed="13.89"/>
+    <edge id="ne_to_se" from="ne" to="se" numLanes="1" speed="13.89"/>
+    <edge id="se_to_ne" from="se" to="ne" numLanes="1" speed="13.89"/>
+    <edge id="north_west_in" from="north_west" to="nw" numLanes="1" speed="13.89"/>
+    <edge id="north_west_out" from="nw" to="north_west" numLanes="1" speed="13.89"/>
+    <edge id="north_east_in" from="north_east" to="ne" numLanes="1" speed="13.89"/>
+    <edge id="north_east_out" from="ne" to="north_east" numLanes="1" speed="13.89"/>
+    <edge id="south_west_in" from="south_west" to="sw" numLanes="1" speed="13.89"/>
+    <edge id="south_west_out" from="sw" to="south_west" numLanes="1" speed="13.89"/>
+    <edge id="south_east_in" from="south_east" to="se" numLanes="1" speed="13.89"/>
+    <edge id="south_east_out" from="se" to="south_east" numLanes="1" speed="13.89"/>
+    <edge id="west_north_in" from="west_north" to="nw" numLanes="1" speed="13.89"/>
+    <edge id="west_north_out" from="nw" to="west_north" numLanes="1" speed="13.89"/>
+    <edge id="west_south_in" from="west_south" to="sw" numLanes="1" speed="13.89"/>
+    <edge id="west_south_out" from="sw" to="west_south" numLanes="1" speed="13.89"/>
+    <edge id="east_north_in" from="east_north" to="ne" numLanes="1" speed="13.89"/>
+    <edge id="east_north_out" from="ne" to="east_north" numLanes="1" speed="13.89"/>
+    <edge id="east_south_in" from="east_south" to="se" numLanes="1" speed="13.89"/>
+    <edge id="east_south_out" from="se" to="east_south" numLanes="1" speed="13.89"/>
+</edges>
