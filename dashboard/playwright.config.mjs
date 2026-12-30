@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const python = join(root, ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 const port = "8127";
-const address = `http://127.0.0.1:${port}`;
+const externalAddress = process.env.AXION_TEST_URL;
+const address = externalAddress || `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./tests",
@@ -16,7 +17,7 @@ export default defineConfig({
     baseURL: address,
     launchOptions: { executablePath: process.env.AXION_CHROMIUM_EXECUTABLE },
   },
-  webServer: {
+  webServer: externalAddress ? undefined : {
     command: `"${python}" -m axion.api`,
     cwd: root,
     url: `${address}/health/ready`,

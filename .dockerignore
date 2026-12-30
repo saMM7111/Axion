@@ -1,0 +1,17 @@
+**
+!.python-version
+!pyproject.toml
+!uv.lock
+!axion/
+!axion/*.py
+!dashboard/
+!dashboard/package.json
+!dashboard/package-lock.json
+!dashboard/index.html
+!dashboard/tsconfig.json
+!dashboard/vite.config.mjs
+!dashboard/src/
+!dashboard/src/**
+!scenarios/
+!scenarios/four_way/
+!scenarios/four_way/*.xml

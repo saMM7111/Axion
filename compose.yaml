@@ -34,5 +34,30 @@ services:
       - ./database/changelog.sql:/liquibase/changelog/changelog.sql:ro
     command: ["update"]
 
+  app:
+    image: axion:0.1.0
+    build: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_COMMIT: ${APP_COMMIT:-local}
+      DB_HOST: database
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-axion}
+      DB_USER: ${DB_USER:-axion_app}
+      DB_PASSWORD: ${DB_PASSWORD:?Set the runtime password in your environment}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    volumes:
+      - run-data:/var/lib/axion
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=4).close()"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    stop_grace_period: 35s
+
 volumes:
   database-data:
+  run-data:

@@ -53,8 +53,8 @@ class ServerSettings:
             DatabaseSettings.from_environment(),
             os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"),
         )
-        if settings.host not in LOCAL_HOSTS:
-            raise ValueError("APP_HOST must be localhost or 127.0.0.1")
+        if settings.host not in (*LOCAL_HOSTS, "0.0.0.0"):
+            raise ValueError("APP_HOST must be localhost, 127.0.0.1 or 0.0.0.0")
         if not 1 <= settings.port <= 65535:
             raise ValueError("APP_PORT must be between 1 and 65535")
         return settings

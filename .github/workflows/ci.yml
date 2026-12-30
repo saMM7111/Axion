@@ -44,11 +44,27 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
-      - name: Build and verify the dashboard
+      - name: Install dashboard test dependencies
         working-directory: dashboard
         run: |
           npm ci --no-fund
           npm audit --audit-level=moderate
-          npm run build
           npx playwright install --with-deps chromium
-          npm test
+      - name: Start the Compose release and verify the dashboard
+        run: |
+          export APP_PORT=8127 DB_PORT=55432 APP_COMMIT="$GITHUB_SHA"
+          export DB_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          export DB_MIGRATION_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::$DB_PASSWORD"
+          echo "::add-mask::$DB_MIGRATION_PASSWORD"
+          cleanup() {
+            if [ "$?" -ne 0 ]; then docker compose -p axion-release logs --no-color app; fi
+            docker compose -p axion-release down --volumes
+          }
+          trap cleanup EXIT
+          docker compose -p axion-release up -d --build --wait --wait-timeout 100 app
+          docker compose -p axion-release exec -T app python -c 'import os; assert os.getuid() != 0'
+          AXION_TEST_URL=http://127.0.0.1:8127 npm --prefix dashboard test
+          docker compose -p axion-release up -d --force-recreate --no-deps --wait --wait-timeout 60 app
+          curl --fail --silent --show-error http://127.0.0.1:8127/api/runs |
+            python -c 'import json, sys; assert any(run["status"] == "completed" for run in json.load(sys.stdin))'

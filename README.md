@@ -5,6 +5,23 @@ scenario is a four-way junction with north–south and east–west through traff
 Fixed-time, SUMO actuated, queue-based and adaptive control use the same junction
 geometry and demand settings.
 
+## Start the dashboard with Docker Compose
+
+Use Docker with the Compose plugin and Linux x86-64 containers. From a fresh
+checkout, set distinct `DB_PASSWORD` and `DB_MIGRATION_PASSWORD` values in your
+shell, then run:
+
+```sh
+docker compose up -d --build --wait app
+```
+
+Open the [dashboard](http://127.0.0.1:8000/), start a simulation, and open its
+decisions once it completes. Compose starts PostgreSQL, applies the Liquibase
+migration, and checks readiness before returning. `APP_PORT` changes the host
+port. Both published ports bind to loopback. Use the same database passwords
+when reusing the volumes. `docker compose down` stops the stack and keeps run
+history and artifacts in named volumes.
+
 ## Run an experiment
 
 Install Python 3.13 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
@@ -77,7 +94,7 @@ The service reads them at startup. Restart the process after changing one.
 
 | Setting | Default | Values |
 | --- | --- | --- |
-| `APP_HOST` | `127.0.0.1` | Local host names `localhost` or `127.0.0.1`. |
+| `APP_HOST` | `127.0.0.1` | Use `localhost` or `127.0.0.1` for local runs. Compose binds to `0.0.0.0` inside the container and publishes only to loopback. |
 | `APP_PORT` | `8000` | Port from 1 to 65535. |
 | `AXION_RUN_DIR` | `results/api` | Writable path to the local run history. |
 | `APP_COMMIT` | `local` | Build revision reported in the metrics. |

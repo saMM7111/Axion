@@ -101,6 +101,14 @@ unresponsive child exits, and an API restart test verified that cancellation
 survives shutdown. The local Docker Compose release and four-junction scenarios
 remain open.
 
+### December 30 · Reproduce the MVP with Docker Compose
+
+Compose now builds and starts the dashboard, API, PostgreSQL and Liquibase from
+a clean source tree. The API runs as a non-root user and publishes only to
+loopback. Both browser smoke tests passed against the running stack. Replacing
+the app container preserved the completed run, signal decisions and SUMO
+artifacts. Next, extend the simulation to four intersections.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.
@@ -192,7 +200,7 @@ End each session with a checkpoint and record the next step. Keep time for tests
 
 ### Release checklist
 
-- [ ] Clean checkout starts through documented Docker Compose instructions.
+- [x] Clean checkout starts through documented Docker Compose instructions.
 - [ ] Four controllers, four junctions, eight scenarios and video replay work.
 - [ ] Emergency priority, sensor failure, recovery and decision explanations are demonstrated.
 - [ ] Automated tests, migrations, health checks and clean shutdown pass.
