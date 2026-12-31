@@ -54,6 +54,7 @@ def choose_split(
     observations: list[Observation],
     timing: Timing,
     previous_north_south: int | None,
+    downstream: tuple[float, float] = (0.0, 0.0),
 ) -> GreenSplit:
     if controller not in CUSTOM_CONTROLLERS:
         raise ValueError(f"Unknown split controller {controller}")
@@ -78,6 +79,14 @@ def choose_split(
     if controller == "adaptive" and previous_north_south is not None and active_weight:
         target = 0.65 * target + 0.35 * previous_north_south
         reason += ". Smoothed against the prior cycle"
+    if controller == "adaptive" and max(downstream) > 0.45:
+        before_pressure = round(target)
+        north_capacity, east_capacity = (max(0.2, 1 - max(0, occupancy - 0.45) * 4) for occupancy in downstream)
+        north_demand = target * north_capacity
+        east_demand = (timing.green_budget - target) * east_capacity
+        target = timing.green_budget * north_demand / (north_demand + east_demand)
+        reason += (f". Downstream occupancy N–S {downstream[0]:.0%}, E–W {downstream[1]:.0%} "
+                   f"adjusted the N–S target from {before_pressure} to {round(target)} s")
     minimum = timing.minimum_split
     maximum = timing.green_budget - minimum
     bounded = min(max(round(target), minimum), maximum)

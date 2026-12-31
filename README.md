@@ -62,10 +62,20 @@ uv run --locked python -m axion --scenario grid --controller all --seed 42 --out
 ```
 
 The grid has four signalized intersections with two-way links and eight through
-routes. Cars, trucks and buses traverse two intersections on each route. Each
-signal currently uses its own lane observations. Results cover the network, and
-the decision and observation files identify each junction separately. The
-dashboard runs the original four-way scenario.
+routes. Cars, trucks and buses traverse two intersections on each route.
+The runner saves the seeded vehicle IDs, types, routes and departure times in
+`demand.rou.xml`. Controller comparisons verify that file is identical across runs.
+
+Grid profiles are `balanced`, `light`, `morning_peak`, `evening_peak`, `surge`
+and `obstruction`. The surge raises demand from second 60 through 179. The
+obstruction adds a bus that enters the northwest-to-northeast link at second
+45 and stops in the lane for 150 seconds. The bus is excluded from regular trip metrics.
+
+Adaptive grid control starts cycles with 0, 9, 9 and 18 second offsets for the
+northwest, northeast, southwest and southeast intersections. It reduces green
+allocation toward downstream lanes when occupancy exceeds 45%, within the
+same minimum-green and clearance limits. Run grid adaptive control with
+`--independent` to disable both features while holding departures fixed.
 
 ## Custom signal policies
 

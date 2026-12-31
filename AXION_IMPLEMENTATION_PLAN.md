@@ -119,6 +119,18 @@ Queue control averaged 51.68 seconds and left six vehicles unable to enter.
 Junctions ran independently. Add downstream coordination and matched-demand
 stress scenarios next, then surface the grid in the API and dashboard.
 
+### December 31 run · Grid coordination and stress profiles
+
+The grid supports six profiles and writes one explicit departure schedule per
+run. Comparisons verified identical schedules for all four controllers under
+both surge and obstruction. At development seed 42, the 360-second obstruction
+test reduced the northwest east–west green target by six seconds when downstream
+occupancy reached 54%. Coordinated adaptive control completed 341 regular trips
+with 38.21 seconds of mean wait. Independent adaptive control completed 340 with
+38.45 seconds. Coordinated control left 14 trips unable to enter versus 11 with
+independent control. Both runs recorded zero collision vehicle events. This
+single-seed test verifies the policy reacts to congestion.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.

@@ -110,4 +110,29 @@ def test_grid_compares_mixed_demand_across_four_junctions(tmp_path: Path) -> Non
             initial_phases = ["north_south_green", "north_south_yellow", "all_red",
                               "east_west_green", "east_west_yellow", "all_red"]
             for junction in junctions:
-                assert [row["phase"] for row in decisions if row["junction"] == junction][:6] == initial_phases
+                phases = [row["phase"] for row in decisions if row["junction"] == junction]
+                start = phases.index("north_south_green")
+                assert phases[start:start + 6] == initial_phases
+
+
+def test_grid_coordination_reacts_to_an_obstruction_with_matched_departures(tmp_path: Path) -> None:
+    coordinated = tmp_path / "coordinated"
+    independent = tmp_path / "independent"
+    for output, disabled in ((coordinated, False), (independent, True)):
+        result = run_experiment(Experiment(
+            "adaptive", 42, 250, 1.5, "grid", "obstruction", independent=disabled,
+        ), output)
+        assert result["coordinated"] is not disabled
+        assert result["collision_vehicle_events"] == 0
+        incident = ElementTree.parse(output / "tripinfo.xml").find("tripinfo[@id='obstruction']")
+        assert float(incident.attrib["stopTime"]) == 150
+
+    assert (coordinated / "demand.rou.xml").read_bytes() == (independent / "demand.rou.xml").read_bytes()
+    with (coordinated / "decisions.csv").open(newline="", encoding="utf-8") as file:
+        decisions = list(csv.DictReader(file))
+    for junction, offset in {"nw": 0, "ne": 9, "sw": 9, "se": 18}.items():
+        greens = [int(row["time_seconds"]) for row in decisions
+                  if row["junction"] == junction and row["phase"] == "north_south_green"]
+        assert greens[:2] == [offset, offset + 82]
+    assert any(row["junction"] == "nw" and "Downstream occupancy" in row["reason"] for row in decisions)
+    assert "Downstream occupancy" not in (independent / "decisions.csv").read_text(encoding="utf-8")

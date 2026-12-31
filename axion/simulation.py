@@ -20,7 +20,8 @@ import traci
 from traci import constants
 from traci.connection import Connection
 
-from .control import CUSTOM_CONTROLLERS, GreenSplit, Observation, Timing, choose_split, make_cycle
+from .control import CUSTOM_CONTROLLERS, NORTH_SOUTH, GreenSplit, Observation, Timing, choose_split, make_cycle
+from .grid import GRID_OFFSETS, GRID_PROFILES, write_grid_demand
 
 SCENARIO_ROOT = Path(__file__).resolve().parents[1] / "scenarios"
 SCENARIOS = ("four_way", "grid")
@@ -41,6 +42,8 @@ class Experiment:
     duration_seconds: int = DURATION_SECONDS
     demand_scale: float = 1.0
     scenario: str = "four_way"
+    profile: str = "balanced"
+    independent: bool = False
 
     def __post_init__(self) -> None:
         if self.controller not in CONTROLLERS:
@@ -53,6 +56,14 @@ class Experiment:
             raise ValueError("demand scale must be between 0.25 and 3")
         if self.scenario not in SCENARIOS:
             raise ValueError(f"scenario must be one of {', '.join(SCENARIOS)}")
+        if self.profile not in GRID_PROFILES:
+            raise ValueError(f"profile must be one of {', '.join(GRID_PROFILES)}")
+        if self.scenario != "grid" and (self.profile != "balanced" or self.independent):
+            raise ValueError("Traffic profiles and independent control require the grid scenario")
+
+    @property
+    def coordinated(self) -> bool:
+        return self.scenario == "grid" and self.controller == "adaptive" and not self.independent
 
 
 class ExperimentCancelled(Exception):
@@ -146,6 +157,8 @@ def summarize_trips(tripinfo: Path) -> dict[str, int | float | None]:
     unfinished = 0
     unable_to_enter = 0
     for trip in ElementTree.parse(tripinfo).getroot().iter("tripinfo"):
+        if trip.attrib.get("id") == "obstruction":
+            continue
         if float(trip.attrib["depart"]) < 0:
             unable_to_enter += 1
         elif float(trip.attrib["arrival"]) < 0:
@@ -172,6 +185,7 @@ class JunctionRun:
     id: str
     lanes: dict[str, str]
     link_order: tuple[str, ...]
+    downstream_lanes: dict[str, str]
     observations: list[Observation] = field(default_factory=list)
     cycle: tuple[tuple[str, str, int], ...] = ()
     split: GreenSplit | None = None
@@ -180,10 +194,27 @@ class JunctionRun:
     previous_state: str | None = None
     reason: str = ""
 
-    def next_phase(self, controller: str) -> tuple[str, str, int]:
+    def start_offset(self, offset: int) -> tuple[str, str, int]:
+        half_green = TIMING.green_budget // 2
+        self.split = GreenSplit(half_green, half_green, "Balanced green-wave startup")
+        self.cycle = make_cycle(self.link_order, self.split, TIMING)
+        remaining = offset
+        for index in reversed(range(len(self.cycle))):
+            phase, state, duration = self.cycle[index]
+            if remaining <= duration:
+                self.phase_index = (index + 1) % len(self.cycle)
+                self.next_switch = remaining
+                self.reason = f"Green-wave offset {offset} s. Cycle in progress at startup"
+                return phase, state, remaining
+            remaining -= duration
+        raise ValueError("Green-wave offset must fit within a signal cycle")
+
+    def next_phase(
+        self, controller: str, downstream: tuple[float, float] = (0.0, 0.0),
+    ) -> tuple[str, str, int]:
         if self.phase_index == 0:
             previous = self.split.north_south if self.split is not None else None
-            self.split = choose_split(controller, self.observations, TIMING, previous)
+            self.split = choose_split(controller, self.observations, TIMING, previous, downstream)
             self.cycle = make_cycle(self.link_order, self.split, TIMING)
             self.observations.clear()
         phase, state, duration = self.cycle[self.phase_index]
@@ -202,6 +233,7 @@ def read_junctions(network: Path) -> list[JunctionRun]:
     origins = {edge.attrib["id"]: edge.attrib["from"] for edge in root.findall("edge[@from]")}
     lanes: dict[str, dict[str, str]] = {item.attrib["id"]: {} for item in root.findall("tlLogic")}
     indices: dict[str, dict[int, str]] = {junction: {} for junction in lanes}
+    downstream: dict[str, dict[str, str]] = {junction: {} for junction in lanes}
     for link in root.findall("connection[@tl]"):
         edge, junction = link.attrib["from"], link.attrib["tl"]
         x, y = positions[junction]
@@ -214,7 +246,9 @@ def read_junctions(network: Path) -> list[JunctionRun]:
         if approach in lanes[junction] or index in indices[junction]:
             raise ValueError(f"Junction {junction} requires one link per approach")
         lanes[junction][approach] = f"{edge}_{link.attrib['fromLane']}"
+        downstream[junction][approach] = f"{link.attrib['to']}_{link.attrib['toLane']}"
         indices[junction][index] = approach
+    observed_lanes = {lane for inbound in lanes.values() for lane in inbound.values()}
     junctions = []
     for junction, inbound in lanes.items():
         if set(inbound) != set(APPROACHES) or set(indices[junction]) != set(range(len(APPROACHES))):
@@ -222,10 +256,22 @@ def read_junctions(network: Path) -> list[JunctionRun]:
         junctions.append(JunctionRun(
             junction, {approach: inbound[approach] for approach in APPROACHES},
             tuple(indices[junction][index] for index in range(len(APPROACHES))),
+            {approach: lane for approach, lane in downstream[junction].items() if lane in observed_lanes},
         ))
     if not junctions:
         raise ValueError("Scenario must contain at least one signalized junction")
     return junctions
+
+
+def downstream_occupancy(junction: JunctionRun, samples: dict) -> tuple[float, float]:
+    north_south = east_west = 0.0
+    for approach, lane in junction.downstream_lanes.items():
+        occupancy = samples.get(lane, {}).get(constants.LAST_STEP_OCCUPANCY, 0.0)
+        if approach in NORTH_SOUTH:
+            north_south = max(north_south, occupancy)
+        else:
+            east_west = max(east_west, occupancy)
+    return north_south, east_west
 
 
 def run_steps(
@@ -238,14 +284,16 @@ def run_steps(
     lanes = [lane for junction in junctions for lane in junction.lanes.values()]
     previous_ids: dict[str, set[str]] = {lane: set() for lane in lanes}
     arrivals = {lane: deque(maxlen=15) for lane in lanes}
+    variables = [constants.LAST_STEP_VEHICLE_ID_LIST, constants.LAST_STEP_VEHICLE_HALTING_NUMBER,
+                 constants.VAR_WAITING_TIME]
+    if config.coordinated:
+        variables.append(constants.LAST_STEP_OCCUPANCY)
     for lane in lanes:
-        connection.lane.subscribe(lane, (
-            constants.LAST_STEP_VEHICLE_ID_LIST, constants.LAST_STEP_VEHICLE_HALTING_NUMBER,
-            constants.VAR_WAITING_TIME,
-        ))
+        connection.lane.subscribe(lane, variables)
     for junction in junctions:
         junction.reason = f"SUMO {config.controller} program"
     collisions = 0
+    samples = {}
     with (
         (output / "traffic.csv").open("w", encoding="utf-8", newline="") as traffic_file,
         (output / "decisions.csv").open("w", encoding="utf-8", newline="") as decisions_file,
@@ -261,6 +309,15 @@ def run_steps(
             "time_seconds", "junction", "controller", "phase", "signal_state",
             "expected_duration_seconds", "reason",
         ])
+        if config.coordinated:
+            for junction in junctions:
+                offset = GRID_OFFSETS[junction.id]
+                if offset:
+                    phase, state, duration = junction.start_offset(offset)
+                    traffic_light.setRedYellowGreenState(junction.id, state)
+                    decisions.writerow([
+                        0, junction.id, config.controller, phase, state, duration, junction.reason,
+                    ])
         for second in range(config.duration_seconds):
             if cancelled is not None and cancelled():
                 raise ExperimentCancelled
@@ -268,7 +325,8 @@ def run_steps(
                 for junction in junctions:
                     if second != junction.next_switch:
                         continue
-                    phase, state, duration = junction.next_phase(config.controller)
+                    downstream = downstream_occupancy(junction, samples) if config.coordinated else (0.0, 0.0)
+                    phase, state, duration = junction.next_phase(config.controller, downstream)
                     traffic_light.setRedYellowGreenState(junction.id, state)
                     decisions.writerow([
                         second, junction.id, config.controller, phase, state, duration, junction.reason,
@@ -329,7 +387,11 @@ def run_experiment(
         raise ExperimentCancelled
 
     routes = SCENARIO_ROOT / config.scenario / "demand.rou.xml"
-    if config.demand_scale != 1:
+    if config.scenario == "grid":
+        schedule = output / routes.name
+        write_grid_demand(routes, schedule, config.seed, config.duration_seconds, config.demand_scale, config.profile)
+        routes = schedule
+    elif config.demand_scale != 1:
         demand = ElementTree.parse(routes)
         for flow in demand.getroot().findall("flow"):
             probability = float(flow.attrib["probability"]) * config.demand_scale
@@ -373,6 +435,8 @@ def run_experiment(
         "collision_vehicle_events": collisions,
         **summarize_trips(tripinfo),
     }
+    if config.scenario == "grid":
+        result.update(profile=config.profile, coordinated=config.coordinated)
     manifest = output / "run.json.tmp"
     manifest.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     manifest.replace(output / "run.json")
@@ -385,8 +449,10 @@ def run_experiment(
 
 def compare_experiments(
     seed: int, duration_seconds: int, output: Path, *, demand_scale: float = 1.0, scenario: str = "four_way",
+    profile: str = "balanced", independent: bool = False,
 ) -> None:
-    configs = [Experiment(controller, seed, duration_seconds, demand_scale, scenario) for controller in CONTROLLERS]
+    configs = [Experiment(controller, seed, duration_seconds, demand_scale, scenario, profile, independent)
+               for controller in CONTROLLERS]
     output.mkdir(parents=True, exist_ok=False)
     runs = [run_experiment(config, output / config.controller) for config in configs]
     # Include vehicle types and unfinished or undeparted demand in the comparison.
@@ -399,6 +465,10 @@ def compare_experiments(
     ]
     if any(vehicles != demand[0] for vehicles in demand[1:]):
         raise RuntimeError("Controller runs produced different vehicle demand")
+    if scenario == "grid":
+        schedules = [(output / config.controller / "demand.rou.xml").read_bytes() for config in configs]
+        if any(schedule != schedules[0] for schedule in schedules[1:]):
+            raise RuntimeError("Controller runs used different departure schedules")
     report = output / "comparison.csv.tmp"
     with report.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(runs[0]))

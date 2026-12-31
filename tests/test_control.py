@@ -37,6 +37,16 @@ def test_adaptive_reacts_to_wait_arrivals_and_priority_and_smooths_changes() -> 
     assert "prior cycle" in smoothed.reason
 
 
+def test_downstream_pressure_reduces_green_on_the_congested_axis() -> None:
+    observations = [Observation(82, "junction", approach, queued=10) for approach in ("north", "east")]
+    normal = choose_split("adaptive", observations, Timing(), None)
+    pressured = choose_split("adaptive", observations, Timing(), None, downstream=(0, 0.65))
+    assert 15 <= pressured.east_west < normal.east_west
+    assert pressured.east_west + pressured.north_south == 70
+    assert "E–W 65%" in pressured.reason
+    assert choose_split("queue", observations, Timing(), None, downstream=(0, 0.65)).east_west == 35
+
+
 @pytest.mark.parametrize(
     "limits", [{"green_budget": 29}, {"max_green": 34}, {"max_non_green": 46}, {"yellow": 0}]
 )
