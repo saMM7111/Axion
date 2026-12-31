@@ -22,13 +22,14 @@ def test_database_config_requires_complete_credentials(monkeypatch) -> None:
 
 
 @pytest.mark.skipif(os.environ.get("AXION_TEST_POSTGRES") != "1", reason="Requires a migrated database")
-def test_api_persists_run_results_and_decisions_in_postgres(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("scenario", "lane_count"), [("four_way", 4), ("grid", 16)])
+def test_api_persists_run_results_and_decisions_in_postgres(tmp_path: Path, scenario: str, lane_count: int) -> None:
     database = DatabaseSettings.from_environment()
     assert database is not None
     settings = ServerSettings(root=tmp_path / "first", database=database)
     with TestClient(create_app(settings), base_url="http://localhost") as client:
         assert client.get("/health/ready").json()["checks"] == {"database": "ok"}
-        response = client.post("/api/runs", json={"controller": "adaptive", "duration_seconds": 120})
+        response = client.post("/api/runs", json={"scenario": scenario, "controller": "adaptive", "duration_seconds": 120})
         assert response.status_code == 202
         run_id = response.json()["id"]
         resource = f"/api/runs/{run_id}"
@@ -50,7 +51,7 @@ def test_api_persists_run_results_and_decisions_in_postgres(tmp_path: Path) -> N
         count = connection.execute(
             "SELECT count(*) FROM axion_observations WHERE run_id = %s", (run_id,)
         ).fetchone()
-        assert count == (480,)
+        assert count == (120 * lane_count,)
         assert connection.execute(
             "SELECT has_schema_privilege(current_user, 'public', 'CREATE')"
         ).fetchone() == (False,)

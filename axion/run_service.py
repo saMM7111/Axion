@@ -16,7 +16,7 @@ from opentelemetry.trace import StatusCode, Tracer, get_current_span
 
 from .server_metrics import ServerMetrics
 from .simulation import Experiment, ExperimentCancelled, StepSnapshot, run_experiment
-from .run_store import PostgresRunStore, RunState
+from .run_store import PostgresRunStore, RunState, StorageUnavailable
 
 logger = logging.getLogger(__name__)
 ACTIVE_STATES = {"running", "cancelling"}
@@ -45,6 +45,8 @@ class RunService:
         self.root.mkdir(parents=True, exist_ok=True)
         with TemporaryFile(dir=self.root):
             pass
+        if self.store is not None and not self.store.ready():
+            raise StorageUnavailable("PostgreSQL unavailable or Axion migrations incomplete")
         runs = self.store.load() if self.store is not None else self._read_local_history()
         for run in runs:
             if run.status in ACTIVE_STATES:

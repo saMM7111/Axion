@@ -76,6 +76,8 @@ northwest, northeast, southwest and southeast intersections. It reduces green
 allocation toward downstream lanes when occupancy exceeds 45%, within the
 same minimum-green and clearance limits. Run grid adaptive control with
 `--independent` to disable both features while holding departures fixed.
+At startup, a junction with an offset records the remaining time of its initial
+phase because its cycle begins before the simulation clock.
 
 ## Custom signal policies
 
@@ -100,7 +102,7 @@ SUMO output files. Run one API process per directory.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/scenarios` | List supported scenarios and controllers. |
-| `POST /api/runs` | Start a run. Accepts `scenario`, `controller`, `seed`, `duration_seconds` and `demand_scale`. |
+| `POST /api/runs` | Start a run. Accepts `scenario`, `controller`, `seed`, `duration_seconds`, `demand_scale`, and grid settings `profile` and `independent`. |
 | `GET /api/runs` | Show the 50 most recent runs. |
 | `GET /api/runs/{id}` | Read run status, latest simulator snapshot and completed result. |
 | `POST /api/runs/{id}/cancel` | Stop an active run at a simulation step boundary. |
@@ -110,6 +112,9 @@ SUMO output files. Run one API process per directory.
 Operational endpoints are `/health/startup`, `/health/ready`, `/health/live`
 and `/metrics`. A busy worker returns HTTP 503 to a new run request. Clients
 can reconnect to a stream using the same run ID.
+Grid snapshots include per-intersection queues, signal states and decision text
+in `snapshot.junctions`. Single-junction responses and historical results retain
+their original fields.
 
 All server settings below are optional, non-sensitive environment variables.
 The service reads them at startup. Restart the process after changing one.
@@ -165,8 +170,9 @@ variables unset.
 | `DB_MIGRATION_PASSWORD` | Required migration secret for Compose. The API only uses the runtime secret. |
 
 Configuration is read at startup. All values except the passwords are
-non-sensitive. Apply schema corrections with new changesets. The initial schema
-is additive, so code rollback can retain its tables.
+non-sensitive. Apply schema corrections with new changesets. The grid migration
+adds junction and lane records. Run Liquibase before upgrading the API and retain
+the added records if rolling back the application.
 
 ## Open the dashboard
 
@@ -179,11 +185,12 @@ uv sync --locked --extra server
 uv run --locked --extra server python -m axion.api
 ```
 
-Open the [Axion dashboard](http://127.0.0.1:8000/). The simulation lab accepts a
-controller, seed, duration and demand multiplier from 0.25× to 3×. The intersection
-shows the latest SUMO queues and signal state. To compare mean wait, run different
-controllers with identical scenario, seed, duration and demand. Recorded replay
-opens an exported `observations.csv` in the browser and displays it separately.
+Open the [Axion dashboard](http://127.0.0.1:8000/). Choose the 2×2 grid in the
+Simulation lab to select a traffic profile and see four sets of live queues,
+signals and decision reasons. After a run, use the junction filter to review
+its signal history. Match scenario, profile, seed, duration and demand when
+comparing mean wait. Recorded replay opens an exported `observations.csv` in
+the browser and displays it separately.
 
 For development, run `npm --prefix dashboard run dev` with the API running. Vite
 proxies requests and WebSockets to the local API port set by `APP_PORT`.

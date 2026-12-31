@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api, controllerNames, directions, isActive, label, probe, seconds } from "./api";
-import type { Decision, Probe, Run, Scenario } from "./api";
+import type { Decision, JunctionSnapshot, Probe, Run, Scenario } from "./api";
 import { Replay } from "./replay";
 import "./style.css";
 
@@ -13,14 +13,20 @@ const nav = [
   ["analytics", "Analysis"], ["replay", "Video replay"], ["health", "System health"],
 ];
 
-function Junction({ run }: { run: Run | undefined }) {
-  const snapshot = run?.snapshot;
+const junctionNames: Record<string, string> = { nw: "Northwest", ne: "Northeast", sw: "Southwest", se: "Southeast" };
+
+function policyName(run: Run): string {
+  const controller = controllerNames[run.experiment.controller] ?? label(run.experiment.controller);
+  if (run.experiment.controller === "adaptive" && run.experiment.scenario === "grid") {
+    return `${controller} (${run.experiment.independent ? "independent" : "coordinated"})`;
+  }
+  return controller;
+}
+
+function Junction({ snapshot, name }: { snapshot?: JunctionSnapshot; name?: string }) {
   const signalNames: Record<string, string> = { g: "Green", y: "Yellow", r: "Red" };
-  return <section id="intersection" className="panel junction-panel">
-    <div className="panel-heading">
-      <div><span className="source-label">SUMO simulation</span><h2>Four-way junction</h2></div>
-      <span className="monospace junction-clock">{snapshot ? `T+ ${snapshot.time_seconds} s` : "Waiting for run"}</span>
-    </div>
+  return <article aria-label={name}>
+    {name && <h3>{name}</h3>}
     <div className="junction-map" aria-label="Junction with traffic queues by approach">
       <div className="road horizontal" aria-hidden="true" />
       <div className="road vertical" aria-hidden="true" />
@@ -40,9 +46,9 @@ function Junction({ run }: { run: Run | undefined }) {
     </div>
     <div className="decision-note">
       <span>Signal decision</span>
-      <p>{snapshot?.reason ?? "Start a simulation to see the active signal decision."}</p>
+      <p>{snapshot?.reason ?? "Waiting for signal data."}</p>
     </div>
-  </section>;
+  </article>;
 }
 
 function Status({ status }: { status: Run["status"] }) {
@@ -52,9 +58,12 @@ function Status({ status }: { status: Run["status"] }) {
 function App() {
   const [section, setSection] = useState(() => window.location.hash.slice(1) || "overview");
   const [runs, setRuns] = useState<Run[]>([]);
-  const [scenario, setScenario] = useState<Scenario>();
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [scenarioId, setScenarioId] = useState("four_way");
+  const [controllerId, setControllerId] = useState("adaptive");
   const [selected, setSelected] = useState("");
   const [decisions, setDecisions] = useState<Decision[]>([]);
+  const [decisionJunction, setDecisionJunction] = useState("");
   const [health, setHealth] = useState<Probe[]>([]);
   const [stream, setStream] = useState("Connecting");
   const [busy, setBusy] = useState(false);
@@ -63,6 +72,8 @@ function App() {
   const active = runs.find(isActive);
   const activeId = active?.id;
   const ready = health.find((item) => item.probe === "readiness")?.status === "ok";
+  const scenario = scenarios.find((item) => item.id === scenarioId);
+  const gridRun = run?.experiment.scenario === "grid";
 
   const remember = useCallback((updated: Run) => {
     setRuns((current) => {
@@ -80,7 +91,7 @@ function App() {
     try {
       const [items, scenarios] = await Promise.all([api<Run[]>("/api/runs"), api<Scenario[]>("/api/scenarios")]);
       setRuns(items);
-      setScenario(scenarios[0]);
+      setScenarios(scenarios);
       setSelected((current) => items.some((item) => item.id === current) ? current : items[0]?.id ?? "");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not refresh the simulator.");
@@ -139,6 +150,7 @@ function App() {
   const selectedStatus = run?.status;
   useEffect(() => {
     setDecisions([]);
+    setDecisionJunction("");
     if (!selectedId || selectedStatus !== "completed") return;
     const request = new AbortController();
     api<Decision[]>(`/api/runs/${selectedId}/decisions`, { signal: request.signal })
@@ -159,8 +171,10 @@ function App() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          scenario: scenario?.id,
+          scenario: scenarioId,
           controller: form.get("controller"),
+          profile: form.get("profile") ?? "balanced",
+          independent: form.has("independent"),
           seed: Number(form.get("seed")),
           duration_seconds: Number(form.get("duration")),
           demand_scale: Number(form.get("demand")),
@@ -185,8 +199,9 @@ function App() {
   }
 
   const snapshot = run?.snapshot;
-  const totalQueue = snapshot?.observations.reduce((sum, item) => sum + item.queued, 0);
-  const totalVehicles = snapshot?.observations.reduce((sum, item) => sum + item.vehicles, 0);
+  const observations = gridRun ? snapshot?.junctions?.flatMap((junction) => junction.observations) : snapshot?.observations;
+  const totalQueue = observations?.reduce((sum, item) => sum + item.queued, 0);
+  const totalVehicles = observations?.reduce((sum, item) => sum + item.vehicles, 0);
   const baseline = run?.result ? run : runs.find((item) => item.result !== null);
   const matched = new Map<string, Run>();
   if (baseline) {
@@ -196,10 +211,12 @@ function App() {
         && item.experiment.seed === baseline.experiment.seed
         && item.experiment.duration_seconds === baseline.experiment.duration_seconds
         && (item.experiment.demand_scale ?? 1) === (baseline.experiment.demand_scale ?? 1)
-        && !matched.has(item.experiment.controller)) matched.set(item.experiment.controller, item);
+        && (item.experiment.profile ?? "balanced") === (baseline.experiment.profile ?? "balanced")
+        && !matched.has(policyName(item))) matched.set(policyName(item), item);
     }
   }
   const comparisons = [...matched.values()];
+  const visibleDecisions = decisions.filter((decision) => !decisionJunction || decision.junction === decisionJunction).reverse();
   const failures = runs.filter((item) => item.status === "failed");
 
   return <div className="shell">
@@ -227,7 +244,7 @@ function App() {
       {error && <p className="error" role="alert">{error}</p>}
       <section className="metrics" aria-label="Selected simulation results">
         {[
-          ["Current queue", totalQueue ?? "—", "Across four approaches"],
+          ["Current queue", totalQueue ?? "—", gridRun ? "Across four intersections" : "Across four approaches"],
           ["In inbound lanes", totalVehicles ?? "—", "At the latest snapshot"],
           ["Completed trips", run?.result?.completed_trips ?? "—", "During the selected run"],
           ["Mean wait", seconds(run?.result?.completed_mean_wait_seconds), "Per completed trip"],
@@ -236,14 +253,33 @@ function App() {
         </div>)}
       </section>
       <div className="operation-grid">
-        <Junction run={run} />
+        <section id="intersection" className="panel junction-panel">
+          <div className="panel-heading">
+            <div><span className="source-label">SUMO simulation</span><h2>{gridRun ? "2×2 grid" : "Four-way junction"}</h2></div>
+            <span className="monospace junction-clock">{snapshot ? `T+ ${snapshot.time_seconds} s` : "Waiting for run"}</span>
+          </div>
+          {gridRun ? <div className="junction-cards">
+            {Object.entries(junctionNames).map(([id, name]) =>
+              <Junction key={id} name={name} snapshot={snapshot?.junctions?.find((junction) => junction.junction === id)} />)}
+          </div> : <Junction snapshot={snapshot ?? undefined} />}
+        </section>
         <section id="lab" className="panel lab">
           <div className="panel-heading"><div><span className="source-label">Simulation settings</span><h2>Simulation lab</h2></div></div>
           <form onSubmit={(event) => { void launch(event); }}>
-            <label>Controller<select name="controller" defaultValue="adaptive">
+            <label>Network<select name="scenario" value={scenarioId} onChange={(event) => setScenarioId(event.target.value)}>
+              <option value="four_way">Four-way junction</option>
+              {scenarios.some((item) => item.id === "grid") && <option value="grid">2×2 grid</option>}
+            </select></label>
+            <label>Controller<select name="controller" value={controllerId} onChange={(event) => setControllerId(event.target.value)}>
               {(scenario?.controllers ?? Object.keys(controllerNames)).map((controller) =>
                 <option key={controller} value={controller}>{controllerNames[controller] ?? label(controller)}</option>)}
             </select></label>
+            {scenarioId === "grid" && <label>Traffic profile<select name="profile" defaultValue="balanced">
+              {scenario?.profiles.map((profile) => <option key={profile} value={profile}>{label(profile)}</option>)}
+            </select></label>}
+            {scenarioId === "grid" && controllerId === "adaptive" && <label className="checkbox">
+              <input type="checkbox" name="independent" /> Use independent signals
+            </label>}
             <div className="form-pair">
               <label>Seed<input name="seed" type="number" defaultValue="42" min="0" max="2147483647" required /></label>
               <label>Duration (s)<input name="duration" type="number" defaultValue="120" min="1" max="1800" required /></label>
@@ -269,20 +305,26 @@ function App() {
         <div className="panel">
           <div className="panel-heading"><div><span className="source-label">Matched inputs</span><h2>Controller wait</h2></div></div>
           {comparisons.length ? <>
-            <p className="chart-note">Seed {baseline?.experiment.seed} · {baseline?.experiment.duration_seconds} s · {baseline?.experiment.demand_scale ?? 1}× demand</p>
+            <p className="chart-note">{baseline?.experiment.scenario === "grid" && `${label(baseline.experiment.profile ?? "balanced")} · `}Seed {baseline?.experiment.seed} · {baseline?.experiment.duration_seconds} s · {baseline?.experiment.demand_scale ?? 1}× demand</p>
             <Suspense fallback={<p className="empty">Loading comparison chart…</p>}>
               <Bars name="Mean wait per completed trip" unit="seconds"
-                categories={comparisons.map((item) => controllerNames[item.experiment.controller] ?? item.experiment.controller)}
+                categories={comparisons.map(policyName)}
                 values={comparisons.map((item) => Number(item.result?.completed_mean_wait_seconds?.toFixed(1)))} />
             </Suspense>
-          </> : <p className="empty">Complete a run to see mean wait. Use the same seed, duration and demand to compare controllers.</p>}
+          </> : <p className="empty">Complete a run to see mean wait. Match the network, profile, seed, duration and demand to compare controllers.</p>}
         </div>
         <div className="panel">
           <div className="panel-heading"><div><span className="source-label">Selected run</span><h2>Signal decisions</h2></div></div>
+          {gridRun && decisions.length > 0 && <label className="decision-filter">Decision junction
+            <select value={decisionJunction} onChange={(event) => setDecisionJunction(event.target.value)}>
+              <option value="">All intersections</option>
+              {Object.entries(junctionNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>}
           {decisions.length ? <ol className="decision-list">
-            {decisions.slice(-5).reverse().map((decision, index) => <li key={`${decision.time_seconds}-${index}`}>
+            {visibleDecisions.map((decision, index) => <li key={`${decision.time_seconds}-${index}`}>
               <span className="monospace">{decision.time_seconds} s</span>
-              <div><strong>{label(decision.phase)}</strong><p>{decision.reason}</p></div>
+              <div><strong>{gridRun ? `${junctionNames[decision.junction]} · ` : ""}{label(decision.phase)}</strong><p>{decision.reason}</p></div>
             </li>)}
           </ol> : <p className="empty">Completed runs include the phase sequence and timing reasons.</p>}
         </div>
@@ -293,7 +335,8 @@ function App() {
           <thead><tr><th>Controller</th><th>Status</th><th>Seed</th><th>Demand</th><th>Completed</th><th>Mean wait</th></tr></thead>
           <tbody>{runs.map((item) => <tr key={item.id} className={item.id === selected ? "selected" : ""}>
             <td><button className="table-button" aria-pressed={item.id === selected} onClick={() => setSelected(item.id)}>
-              {controllerNames[item.experiment.controller] ?? item.experiment.controller}
+              {policyName(item)}
+              {item.experiment.scenario === "grid" && <small>Grid · {label(item.experiment.profile ?? "balanced")}</small>}
               <small>{new Date(item.created_at).toLocaleString()}</small>
             </button></td>
             <td><Status status={item.status} /></td><td>{item.experiment.seed}</td>

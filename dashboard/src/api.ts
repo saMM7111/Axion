@@ -16,8 +16,7 @@ export interface Observation {
   quality: number;
 }
 
-interface Snapshot {
-  time_seconds: number;
+export interface JunctionSnapshot {
   junction: string;
   signal_state: string;
   reason: string;
@@ -25,11 +24,19 @@ interface Snapshot {
   signals?: Partial<Record<Direction, string>>;
 }
 
+interface Snapshot extends JunctionSnapshot {
+  time_seconds: number;
+  junctions?: JunctionSnapshot[];
+}
+
 export interface Experiment {
   controller: string;
   seed: number;
   duration_seconds: number;
   demand_scale?: number;
+  scenario?: string;
+  profile?: string;
+  independent?: boolean;
 }
 
 export interface Run {
@@ -52,6 +59,7 @@ export interface Run {
 
 export interface Decision {
   time_seconds: string;
+  junction: string;
   phase: string;
   signal_state: string;
   expected_duration_seconds: string;
@@ -62,6 +70,7 @@ export interface Scenario {
   id: string;
   junctions: string[];
   controllers: string[];
+  profiles: string[];
 }
 
 export interface Probe {

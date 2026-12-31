@@ -77,3 +77,23 @@ INSERT INTO axion_lanes (junction_id, approach, lane_id) VALUES
 GRANT SELECT ON axion_junctions, axion_lanes TO axion_runtime;
 GRANT SELECT, INSERT, UPDATE ON axion_runs, axion_results TO axion_runtime;
 GRANT SELECT, INSERT ON axion_observations, axion_decisions, axion_incidents TO axion_runtime;
+
+--changeset axion:002-grid-junctions
+INSERT INTO axion_junctions (id) VALUES ('nw'), ('ne'), ('sw'), ('se');
+INSERT INTO axion_lanes (junction_id, approach, lane_id) VALUES
+    ('nw', 'north', 'north_west_in_0'),
+    ('nw', 'east', 'ne_to_nw_0'),
+    ('nw', 'south', 'sw_to_nw_0'),
+    ('nw', 'west', 'west_north_in_0'),
+    ('ne', 'north', 'north_east_in_0'),
+    ('ne', 'east', 'east_north_in_0'),
+    ('ne', 'south', 'se_to_ne_0'),
+    ('ne', 'west', 'nw_to_ne_0'),
+    ('sw', 'north', 'nw_to_sw_0'),
+    ('sw', 'east', 'se_to_sw_0'),
+    ('sw', 'south', 'south_west_in_0'),
+    ('sw', 'west', 'west_south_in_0'),
+    ('se', 'north', 'ne_to_se_0'),
+    ('se', 'east', 'east_south_in_0'),
+    ('se', 'south', 'south_east_in_0'),
+    ('se', 'west', 'sw_to_se_0');

@@ -36,6 +36,7 @@ jobs:
           trap 'docker compose -p axion-ci down --volumes' EXIT
           docker compose -p axion-ci up -d --wait --wait-timeout 70 database
           docker compose -p axion-ci run --rm --no-deps --build migrate validate
+          docker compose -p axion-ci run --rm --no-deps migrate update-count --count=1
           docker compose -p axion-ci run --rm --no-deps migrate update
           docker compose -p axion-ci run --rm --no-deps migrate update
           AXION_TEST_POSTGRES=1 uv run --locked --all-extras pytest -q tests/test_postgres.py

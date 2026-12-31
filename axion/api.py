@@ -21,6 +21,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .grid import GRID_OFFSETS, GRID_PROFILES
 from .logging import configure_console_logging
 from .run_service import ACTIVE_STATES, RunService, RunUnavailable
 from .run_store import DatabaseSettings, PostgresRunStore, StorageUnavailable
@@ -62,11 +63,13 @@ class ServerSettings:
 
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    scenario: Literal["four_way"] = "four_way"
+    scenario: Literal["four_way", "grid"] = "four_way"
     controller: str = Field(default="fixed", max_length=16)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
     duration_seconds: int = Field(default=DURATION_SECONDS, ge=1, le=DURATION_SECONDS)
     demand_scale: float = Field(default=1.0, ge=0.25, le=3)
+    profile: str = Field(default="balanced", max_length=24)
+    independent: bool = False
 
     @field_validator("controller")
     @classmethod
@@ -181,15 +184,19 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
 
     @app.get("/api/scenarios")
     async def scenarios():
-        return [{"id": "four_way", "junctions": ["junction"], "controllers": CONTROLLERS}]
+        return [
+            {"id": "four_way", "junctions": ["junction"], "controllers": CONTROLLERS, "profiles": ["balanced"]},
+            {"id": "grid", "junctions": list(GRID_OFFSETS), "controllers": CONTROLLERS, "profiles": GRID_PROFILES},
+        ]
 
     @app.post("/api/runs", status_code=202)
     def submit(body: RunRequest, request: Request):
         try:
-            return service.submit(
-                Experiment(body.controller, body.seed, body.duration_seconds, body.demand_scale),
-                request.state.request_id,
-            )
+            experiment = Experiment(**body.model_dump())
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        try:
+            return service.submit(experiment, request.state.request_id)
         except RunUnavailable:
             raise HTTPException(503, "Simulation worker is busy or draining") from None
         except StorageUnavailable:

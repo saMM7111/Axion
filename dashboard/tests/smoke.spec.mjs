@@ -35,3 +35,24 @@ test("opens and scrubs recorded observations at a mobile viewport", async ({ pag
   await expect(replay.locator("tbody")).toContainText("17.0 s");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("runs the grid and shows each intersection and its decisions", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("API ready")).toBeVisible();
+  await page.getByLabel("Network").selectOption("grid");
+  await page.getByLabel("Traffic profile").selectOption("obstruction");
+  await page.getByRole("button", { name: "Start simulation" }).click();
+  await expect(page.locator("#lab").getByText("Completed", { exact: true })).toBeVisible({ timeout: 15_000 });
+  for (const name of ["Northwest", "Northeast", "Southwest", "Southeast"]) {
+    const junction = page.getByRole("article", { name });
+    await expect(junction).toBeVisible();
+    await expect(junction.locator(".signal.red, .signal.yellow, .signal.green")).toHaveCount(4);
+  }
+  await page.getByLabel("Decision junction").selectOption("nw");
+  await expect(page.locator(".decision-list li").first()).toContainText("Northwest");
+  await expect(page.locator(".decision-list")).not.toContainText("Southeast");
+  await page.reload();
+  await expect(page.getByRole("article", { name: "Southeast" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

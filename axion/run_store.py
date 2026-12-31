@@ -11,6 +11,7 @@ import psycopg
 from opentelemetry.trace import SpanKind, StatusCode, Tracer, get_tracer
 from psycopg.types.json import Jsonb
 
+from .grid import GRID_OFFSETS
 from .server_metrics import ServerMetrics
 
 
@@ -90,10 +91,13 @@ class PostgresRunStore:
     def ready(self) -> bool:
         try:
             with self.connection("readiness") as connection:
-                connection.execute("SELECT 1 FROM axion_runs LIMIT 1")
+                required = ["junction", *GRID_OFFSETS]
+                count = connection.execute(
+                    "SELECT count(*) FROM axion_junctions WHERE id = ANY(%s)", (required,),
+                ).fetchone()
+                return count == (len(required),)
         except StorageUnavailable:
             return False
-        return True
 
     def load(self) -> list[RunState]:
         with self.connection("load_history") as connection:

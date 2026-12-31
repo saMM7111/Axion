@@ -91,6 +91,25 @@ def test_shutdown_cancels_and_persists_active_run(monkeypatch, tmp_path: Path) -
         assert client.get(f"/api/runs/{run['id']}").json()["status"] == "cancelled"
 
 
+def test_grid_stream_includes_each_intersection(tmp_path: Path) -> None:
+    settings = ServerSettings(root=tmp_path)
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        response = client.post("/api/runs", json={
+            "scenario": "grid", "profile": "surge", "controller": "adaptive", "duration_seconds": 120,
+        })
+        assert response.status_code == 202
+        run_id = response.json()["id"]
+        with client.websocket_connect(f"ws://localhost/api/runs/{run_id}/stream") as stream:
+            while (finished := stream.receive_json())["status"] == "running":
+                pass
+        junctions = finished["snapshot"]["junctions"]
+        assert finished["status"] == "completed"
+        assert finished["result"]["coordinated"]
+        assert {junction["junction"] for junction in junctions} == {"nw", "ne", "sw", "se"}
+        assert all(len(junction["observations"]) == len(junction["signals"]) == 4 for junction in junctions)
+        assert {row["junction"] for row in client.get(f"/api/runs/{run_id}/decisions").json()} == {"nw", "ne", "sw", "se"}
+
+
 def test_probes_validation_origin_and_metrics(tmp_path: Path) -> None:
     with TestClient(create_app(ServerSettings(root=tmp_path)), base_url="http://localhost") as client:
         assert client.get("/health/startup").json() == {"status": "ok", "probe": "startup"}
@@ -98,6 +117,8 @@ def test_probes_validation_origin_and_metrics(tmp_path: Path) -> None:
         assert client.get("/health/live").json() == {"status": "ok", "probe": "liveness"}
         assert client.post("/api/runs", json={"seed": -1}).status_code == 422
         assert client.post("/api/runs", json={"demand_scale": 4}).status_code == 422
+        assert client.post("/api/runs", json={"profile": "surge"}).status_code == 422
+        assert client.post("/api/runs", json={"scenario": "grid", "profile": "unknown"}).status_code == 422
         assert client.post("/api/runs", json={}, headers={"Origin": "https://outside.invalid"}).status_code == 403
         assert client.get("/api/scenarios").json()[0]["controllers"] == ["fixed", "actuated", "queue", "adaptive"]
         assert client.get("/api/runs/00000000-0000-0000-0000-000000000000").status_code == 404

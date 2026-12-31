@@ -71,13 +71,18 @@ class ExperimentCancelled(Exception):
 
 
 @dataclass(frozen=True)
-class StepSnapshot:
-    time_seconds: int
+class JunctionSnapshot:
     junction: str
     signal_state: str
     reason: str
     observations: tuple[Observation, ...]
     signals: dict[str, str]
+
+
+@dataclass(frozen=True)
+class StepSnapshot(JunctionSnapshot):
+    time_seconds: int
+    junctions: tuple[JunctionSnapshot, ...]
 
 
 def binary(name: str) -> str:
@@ -335,6 +340,7 @@ def run_steps(
             connection.simulationStep()
             collisions += connection.simulation.getCollidingVehiclesNumber()
             samples = connection.lane.getAllSubscriptionResults()
+            snapshots = []
             for junction in junctions:
                 signal = traffic_light.getRedYellowGreenState(junction.id)
                 if not custom and signal != junction.previous_state:
@@ -357,16 +363,23 @@ def run_steps(
                     )
                     if custom:
                         junction.observations.append(obs)
-                    step_observations.append(obs)
+                    if on_step is not None:
+                        step_observations.append(obs)
                     traffic.writerow([
                         obs.time_seconds, obs.junction, obs.approach, obs.vehicles, obs.queued,
                         obs.wait_seconds, signal, obs.arrivals, obs.source, obs.age_seconds, obs.quality,
                     ])
-                if on_step is not None and junction is junctions[0]:
+                if on_step is not None:
                     signals = dict(zip(junction.link_order, signal, strict=True))
-                    on_step(StepSnapshot(
-                        second + 1, junction.id, signal, junction.reason, tuple(step_observations), signals,
+                    snapshots.append(JunctionSnapshot(
+                        junction.id, signal, junction.reason, tuple(step_observations), signals,
                     ))
+            if on_step is not None:
+                first = snapshots[0]
+                on_step(StepSnapshot(
+                    first.junction, first.signal_state, first.reason, first.observations, first.signals,
+                    second + 1, tuple(snapshots) if len(snapshots) > 1 else (),
+                ))
     return collisions
 
 

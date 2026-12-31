@@ -131,6 +131,12 @@ with 38.21 seconds of mean wait. Independent adaptive control completed 340 with
 independent control. Both runs recorded zero collision vehicle events. This
 single-seed test verifies the policy reacts to congestion.
 
+The API and dashboard now run the grid and show its four intersections. A grid
+run stored in PostgreSQL recovered its snapshot and decisions after an API
+restart. Liquibase upgraded the single-junction schema and a second update
+applied no changes. The Compose browser test exercised the grid, its junction
+filter and reload. Simulated emergency priority and sensor fallback are next.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.
