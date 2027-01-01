@@ -161,8 +161,24 @@ next full cycle, and valid readings restored normal mode at second 154. Mean
 wait was 20.33 seconds with fallback and 21.25 seconds using the last trusted
 sample. Completed trips were 148 and 145, respectively. This pair is a smoke
 test. All four controllers ran all eight profiles at this seed, with zero
-collision vehicle events across the 32 runs. Next, freeze evaluation seeds and
-run the full-length pilot and benchmark.
+collision vehicle events across the 32 runs.
+
+### January 1 run · Full-length pilot
+
+At development seed 42 and the default demand multiplier, all 32
+controller/profile pairs completed 1,800 simulated seconds in about 83 seconds
+on the development machine. Each comparison used identical departures. The
+audit checked the phase order and timing of the custom policies, matched 921,600
+lane observations against the recorded signal decisions, and found zero
+conflicting green states or collision vehicle events. Pilot outputs are saved
+locally under `results/20270101-full-pilot/`.
+
+The release matrix uses seeds 1001 through 1010 at the default demand multiplier.
+Score the whole 1,800-second run so the scheduled emergency and outage events
+are included. Use the missing sensor variant for the matrix and exercise the
+other fault variants in focused checks. The next step is a resumable benchmark
+runner and paired reporting. The pilot took about 1.4 minutes, which projects
+roughly 14 minutes of simulator runtime for the matrix on this machine.
 
 ## Scope and finish line
 
@@ -256,7 +272,7 @@ End each session with a checkpoint and record the next step. Keep time for tests
 ### Release checklist
 
 - [x] Clean checkout starts through documented Docker Compose instructions.
-- [ ] Four controllers, four junctions, eight scenarios and video replay work.
+- [x] Four controllers, four junctions, eight scenarios and video replay work.
 - [ ] Emergency priority, sensor failure, recovery and decision explanations are demonstrated.
 - [ ] Automated tests, migrations, health checks and clean shutdown pass.
 - [ ] Reproducible benchmark data, scripts, plots and limitations are included.
