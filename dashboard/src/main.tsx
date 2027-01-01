@@ -17,6 +17,10 @@ const junctionNames: Record<string, string> = { nw: "Northwest", ne: "Northeast"
 
 function policyName(run: Run): string {
   const controller = controllerNames[run.experiment.controller] ?? label(run.experiment.controller);
+  if (run.experiment.profile === "outage" && ["adaptive", "queue"].includes(run.experiment.controller)) {
+    const policy = run.experiment.no_fallback ? "last trusted sample" : "fallback";
+    return `${controller} (${run.experiment.independent && run.experiment.controller === "adaptive" ? `independent, ${policy}` : policy})`;
+  }
   if (run.experiment.controller === "adaptive" && run.experiment.scenario === "grid") {
     if (run.experiment.profile === "emergency") {
       const priority = run.experiment.no_priority ? "priority off" : "priority on";
@@ -51,6 +55,7 @@ function Junction({ snapshot, name }: { snapshot?: JunctionSnapshot; name?: stri
     <div className="decision-note">
       <span>Signal decision</span>
       <p>{snapshot?.reason ?? "Waiting for signal data."}</p>
+      {snapshot?.sensor && <p>Sensor · {label(snapshot.sensor.mode)} · {snapshot.sensor.reason}</p>}
     </div>
   </article>;
 }
@@ -181,6 +186,8 @@ function App() {
           profile: form.get("profile") ?? "balanced",
           independent: form.has("independent"),
           no_priority: form.has("no_priority"),
+          fault: form.get("fault") ?? "missing",
+          no_fallback: form.has("no_fallback"),
           seed: Number(form.get("seed")),
           duration_seconds: Number(form.get("duration")),
           demand_scale: Number(form.get("demand")),
@@ -218,12 +225,14 @@ function App() {
         && item.experiment.duration_seconds === baseline.experiment.duration_seconds
         && (item.experiment.demand_scale ?? 1) === (baseline.experiment.demand_scale ?? 1)
         && (item.experiment.profile ?? "balanced") === (baseline.experiment.profile ?? "balanced")
+        && (item.experiment.fault ?? "missing") === (baseline.experiment.fault ?? "missing")
         && !matched.has(policyName(item))) matched.set(policyName(item), item);
     }
   }
   const comparisons = [...matched.values()];
   const visibleDecisions = decisions.filter((decision) => !decisionJunction || decision.junction === decisionJunction).reverse();
   const failures = runs.filter((item) => item.status === "failed");
+  const sensorEvents = run?.result?.sensor_events ?? [];
 
   return <div className="shell">
     <aside className="sidebar">
@@ -289,6 +298,14 @@ function App() {
             {scenarioId === "grid" && controllerId === "adaptive" && profileId === "emergency" && <label className="checkbox">
               <input type="checkbox" name="no_priority" /> Disable ambulance priority
             </label>}
+            {scenarioId === "grid" && profileId === "outage" && <>
+              <label>Sensor fault<select name="fault" defaultValue="missing">
+                {scenario?.sensor_faults?.map((fault) => <option key={fault} value={fault}>{label(fault)}</option>)}
+              </select></label>
+              {["adaptive", "queue"].includes(controllerId) && <label className="checkbox">
+                <input type="checkbox" name="no_fallback" /> Disable sensor fallback
+              </label>}
+            </>}
             <div className="form-pair">
               <label>Seed<input name="seed" type="number" defaultValue="42" min="0" max="2147483647" required /></label>
               <label>Duration (s)<input name="duration" type="number" defaultValue="120" min="1" max="1800" required /></label>
@@ -372,9 +389,14 @@ function App() {
         </div>
         <div className="panel">
           <div className="panel-heading"><h2>Run incidents</h2></div>
+          {sensorEvents.length > 0 && <ul className="incident-list" aria-label="Sensor timeline">
+            {sensorEvents.map((event) => <li key={`${event.junction}-${event.time_seconds}`}>
+              T+{event.time_seconds} s · {junctionNames[event.junction]} · {label(event.mode)} · {event.reason}
+            </li>)}
+          </ul>}
           {failures.length ? <ul className="incident-list">{failures.map((item) =>
             <li key={item.id}>{label(item.failure_reason ?? "Run failed")} · {item.id.slice(0, 8)}</li>)}</ul>
-            : <p className="empty">No failures in the recent runs.</p>}
+            : sensorEvents.length === 0 && <p className="empty">No incidents to display.</p>}
         </div>
       </section>
     </main>

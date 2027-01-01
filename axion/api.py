@@ -25,6 +25,7 @@ from .grid import GRID_OFFSETS, GRID_PROFILES
 from .logging import configure_console_logging
 from .run_service import ACTIVE_STATES, RunService, RunUnavailable
 from .run_store import DatabaseSettings, PostgresRunStore, StorageUnavailable
+from .sensors import SENSOR_FAULTS
 from .server_metrics import ServerMetrics
 from .server_tracing import TraceLogFilter, create_tracer_provider, shutdown_traces
 from .simulation import CONTROLLERS, DURATION_SECONDS, Experiment
@@ -71,6 +72,8 @@ class RunRequest(BaseModel):
     profile: str = Field(default="balanced", max_length=24)
     independent: bool = False
     no_priority: bool = False
+    fault: str = Field(default="missing", max_length=16)
+    no_fallback: bool = False
 
     @field_validator("controller")
     @classmethod
@@ -187,7 +190,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     async def scenarios():
         return [
             {"id": "four_way", "junctions": ["junction"], "controllers": CONTROLLERS, "profiles": ["balanced"]},
-            {"id": "grid", "junctions": list(GRID_OFFSETS), "controllers": CONTROLLERS, "profiles": GRID_PROFILES},
+            {"id": "grid", "junctions": list(GRID_OFFSETS), "controllers": CONTROLLERS, "profiles": GRID_PROFILES,
+             "sensor_faults": SENSOR_FAULTS},
         ]
 
     @app.post("/api/runs", status_code=202)

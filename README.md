@@ -67,7 +67,7 @@ The runner saves the seeded vehicle IDs, types, routes and departure times in
 `demand.rou.xml`. Controller comparisons verify that file is identical across runs.
 
 Grid profiles are `balanced`, `light`, `morning_peak`, `evening_peak`, `surge`,
-`obstruction` and `emergency`. The surge raises demand from second 60 through 179. The
+`obstruction`, `emergency` and `outage`. The surge raises demand from second 60 through 179. The
 obstruction adds a bus that enters the northwest-to-northeast link at second
 45 and stops in the lane for 150 seconds. The bus is excluded from regular trip metrics.
 
@@ -95,6 +95,26 @@ Both runs use the same route and departure schedule. `run.json` separates
 ambulance travel and wait from the other traffic metrics. The same comparison
 is available in the dashboard under the Emergency profile.
 
+### Compare sensor fallback
+
+```sh
+uv run --locked python -m axion --scenario grid --profile outage --fault missing --controller adaptive --seed 42 --seconds 240 --output results/outage-fallback
+uv run --locked python -m axion --scenario grid --profile outage --fault missing --controller adaptive --seed 42 --seconds 240 --no-fallback --output results/outage-stale
+```
+
+The northwest sensor is disrupted from second 60 through 149. Choose `missing`,
+`frozen`, `delayed`, `corrupt`, `low_quality` or `timeout`. The timeout profile
+injects a missed controller deadline. The other faults degrade the sensor packet
+fed to the custom controllers. SUMO fixed and actuated signals use their native
+inputs. Reported traffic queues and trip outcomes use simulator ground truth.
+
+The monitor enters fallback after three invalid samples or a missed deadline.
+The next complete cycle uses a balanced split with normal clearances. Recovery
+requires five consecutive fresh samples. With `--no-fallback`, the policy uses
+the last trusted sample while health monitoring continues. The dashboard shows
+sensor state for the affected junction and records the transition times in Run
+incidents. The same timeline is in `run.json` under `sensor_events`.
+
 ## Custom signal policies
 
 Both policies allocate 70 seconds of green per cycle across the two directions.
@@ -118,7 +138,7 @@ SUMO output files. Run one API process per directory.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/scenarios` | List supported scenarios and controllers. |
-| `POST /api/runs` | Start a run. Accepts `scenario`, `controller`, `seed`, `duration_seconds`, `demand_scale`, grid settings `profile` and `independent`, and `no_priority` for the emergency profile. |
+| `POST /api/runs` | Start a run with `scenario`, `controller`, `seed`, `duration_seconds` and `demand_scale`. Grid options include `profile` and `independent`, `no_priority` for emergency, and `fault` and `no_fallback` for outage. |
 | `GET /api/runs` | Show the 50 most recent runs. |
 | `GET /api/runs/{id}` | Read run status, latest simulator snapshot and completed result. |
 | `POST /api/runs/{id}/cancel` | Stop an active run at a simulation step boundary. |

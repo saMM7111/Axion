@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 from .emergency import AMBULANCE_ID, ambulance_route
 
 GRID_OFFSETS = {"nw": 0, "ne": 9, "sw": 9, "se": 18}
-GRID_PROFILES = ("balanced", "light", "morning_peak", "evening_peak", "surge", "obstruction", "emergency")
+GRID_PROFILES = ("balanced", "light", "morning_peak", "evening_peak", "surge", "obstruction", "emergency", "outage")
 AMBULANCE_DEPARTURE = 75
 
 

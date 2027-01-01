@@ -148,6 +148,22 @@ and completed regular trips fell from 202 to 196. SUMO actuated control recorded
 departure schedules and SUMO recorded zero collision vehicle events. This is a
 single-seed check. The release benchmark and sensor fallback remain open.
 
+### January 1 run · Sensor outage and recovery
+
+The simulated northwest camera now reports degraded, fallback and recovering
+states before returning to normal. Missing, frozen, delayed, corrupt and
+low-confidence data and a simulated controller timeout are covered by tests.
+The dashboard shows state changes and retains the incident timeline after reload.
+
+In a matched 240-second run at development seed 42, Axion detected the missing
+reading on the first faulty tick. The fallback plan started at second 82, the
+next full cycle, and valid readings restored normal mode at second 154. Mean
+wait was 20.33 seconds with fallback and 21.25 seconds using the last trusted
+sample. Completed trips were 148 and 145, respectively. This pair is a smoke
+test. All four controllers ran all eight profiles at this seed, with zero
+collision vehicle events across the 32 runs. Next, freeze evaluation seeds and
+run the full-length pilot and benchmark.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.

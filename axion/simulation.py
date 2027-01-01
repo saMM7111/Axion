@@ -9,7 +9,7 @@ import subprocess
 from collections import deque
 from collections.abc import Callable
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from statistics import mean
 from time import monotonic, sleep
@@ -23,6 +23,7 @@ from traci.connection import Connection
 from .control import CUSTOM_CONTROLLERS, NORTH_SOUTH, GreenSplit, Observation, Timing, choose_split, make_cycle
 from .emergency import AMBULANCE_ID, BLOCKED_OCCUPANCY, PriorityRequest, priority_request
 from .grid import GRID_OFFSETS, GRID_PROFILES, write_grid_demand
+from .sensors import OUTAGE_BEGIN, OUTAGE_END, OUTAGE_JUNCTION, SENSOR_FAULTS, SensorEvent, SensorMonitor
 
 SCENARIO_ROOT = Path(__file__).resolve().parents[1] / "scenarios"
 SCENARIOS = ("four_way", "grid")
@@ -46,6 +47,8 @@ class Experiment:
     profile: str = "balanced"
     independent: bool = False
     no_priority: bool = False
+    fault: str = "missing"
+    no_fallback: bool = False
 
     def __post_init__(self) -> None:
         if self.controller not in CONTROLLERS:
@@ -64,6 +67,10 @@ class Experiment:
             raise ValueError("Traffic profiles and independent control require the grid scenario")
         if self.no_priority and self.profile != "emergency":
             raise ValueError("Disabling emergency priority requires the emergency profile")
+        if self.fault not in SENSOR_FAULTS:
+            raise ValueError(f"fault must be one of {', '.join(SENSOR_FAULTS)}")
+        if self.profile != "outage" and (self.fault != "missing" or self.no_fallback):
+            raise ValueError("Sensor fault settings require the outage profile")
 
     @property
     def coordinated(self) -> bool:
@@ -85,6 +92,7 @@ class JunctionSnapshot:
     reason: str
     observations: tuple[Observation, ...]
     signals: dict[str, str]
+    sensor: SensorEvent | None
 
 
 @dataclass(frozen=True)
@@ -230,6 +238,8 @@ class JunctionRun:
     next_switch: int = 0
     previous_state: str | None = None
     reason: str = ""
+    sensor: SensorMonitor | None = None
+    first_fallback_at: int | None = None
 
     def start_offset(self, offset: int) -> tuple[str, str, int]:
         half_green = TIMING.green_budget // 2
@@ -249,10 +259,20 @@ class JunctionRun:
 
     def next_phase(
         self, controller: str, downstream: tuple[float, float] = (0.0, 0.0),
-        priority: PriorityRequest | None = None,
+        priority: PriorityRequest | None = None, *, fallback_enabled: bool = True,
     ) -> tuple[str, str, int]:
         if self.phase_index == 0:
-            self.split = choose_split(controller, self.observations, TIMING, self.normal_north_south, downstream)
+            if self.sensor is not None and self.sensor.mode != "normal":
+                if fallback_enabled and self.sensor.mode in {"fallback", "recovering"}:
+                    half = TIMING.green_budget // 2
+                    self.split = GreenSplit(half, half, "Sensor fallback. Balanced green until readings recover")
+                    if self.first_fallback_at is None:
+                        self.first_fallback_at = self.next_switch
+                else:
+                    split = choose_split(controller, list(self.sensor.last_good), TIMING, self.normal_north_south)
+                    self.split = GreenSplit(split.north_south, split.east_west, "Using the last trusted sensor sample")
+            else:
+                self.split = choose_split(controller, self.observations, TIMING, self.normal_north_south, downstream)
             self.normal_north_south = self.split.north_south
             if priority is not None:
                 minimum = TIMING.minimum_split
@@ -330,6 +350,10 @@ def run_steps(
 ) -> int:
     traffic_light = connection.trafficlight
     custom = config.controller in CUSTOM_CONTROLLERS
+    outage = next((junction for junction in junctions if junction.id == OUTAGE_JUNCTION), None)
+    if config.profile == "outage" and custom and outage is not None:
+        outage.sensor = SensorMonitor(config.fault)
+    monitoring = outage is not None and outage.sensor is not None
     lanes = [lane for junction in junctions for lane in junction.lanes.values()]
     previous_ids: dict[str, set[str]] = {lane: set() for lane in lanes}
     arrivals = {lane: deque(maxlen=15) for lane in lanes}
@@ -371,17 +395,22 @@ def run_steps(
             if cancelled is not None and cancelled():
                 raise ExperimentCancelled
             if custom:
+                controller_samples = samples
+                if monitoring and outage.sensor.mode != "normal":
+                    controller_samples = {lane: data for lane, data in samples.items() if lane not in outage.lanes.values()}
                 for junction in junctions:
                     if second != junction.next_switch:
                         continue
-                    downstream = downstream_occupancy(junction, samples) if config.coordinated else (0.0, 0.0)
+                    downstream = downstream_occupancy(junction, controller_samples) if config.coordinated else (0.0, 0.0)
                     request = None
                     if config.emergency_priority and junction.phase_index == 0:
                         blocked = {approach for approach, lane in junction.downstream_lanes.items()
                                    if samples.get(lane, {}).get(constants.LAST_STEP_OCCUPANCY, 0.0) >= BLOCKED_OCCUPANCY}
                         request = priority_request(connection.vehicle, junction.id, junction.link_order,
                                                    junction.served_ambulances, blocked)
-                    phase, state, duration = junction.next_phase(config.controller, downstream, request)
+                    phase, state, duration = junction.next_phase(
+                        config.controller, downstream, request, fallback_enabled=not config.no_fallback,
+                    )
                     traffic_light.setRedYellowGreenState(junction.id, state)
                     decisions.writerow([
                         second, junction.id, config.controller, phase, state, duration, junction.reason,
@@ -411,23 +440,38 @@ def run_steps(
                         sample[constants.LAST_STEP_VEHICLE_HALTING_NUMBER], sample[constants.VAR_WAITING_TIME],
                         sum(arrivals[lane]),
                     )
-                    if custom:
+                    if custom and junction.sensor is None:
                         junction.observations.append(obs)
-                    if on_step is not None:
+                    if on_step is not None or junction.sensor is not None:
                         step_observations.append(obs)
                     traffic.writerow([
                         obs.time_seconds, obs.junction, obs.approach, obs.vehicles, obs.queued,
                         obs.wait_seconds, signal, obs.arrivals, obs.source, obs.age_seconds, obs.quality,
                     ])
+                sensor_state = None
+                if junction.sensor is not None:
+                    reading = tuple(step_observations)
+                    old_mode = junction.sensor.mode
+                    accepted = junction.sensor.read(second + 1, reading)
+                    if old_mode != junction.sensor.mode:
+                        junction.observations.clear()
+                        logger.info("Simulated sensor changed to %s at %s s", junction.sensor.mode, second + 1,
+                                    extra={"event": "sensor_mode_changed", "component": junction.id})
+                        if accepted:
+                            junction.normal_north_south = None
+                    if accepted:
+                        junction.observations.extend(reading)
+                    sensor_state = (junction.sensor.events[-1] if junction.sensor.events
+                                    else SensorEvent(0, junction.id, "normal", "Fresh sensor readings"))
                 if on_step is not None:
                     signals = dict(zip(junction.link_order, signal, strict=True))
                     snapshots.append(JunctionSnapshot(
-                        junction.id, signal, junction.reason, tuple(step_observations), signals,
+                        junction.id, signal, junction.reason, tuple(step_observations), signals, sensor_state,
                     ))
             if on_step is not None:
                 first = snapshots[0]
                 on_step(StepSnapshot(
-                    first.junction, first.signal_state, first.reason, first.observations, first.signals,
+                    first.junction, first.signal_state, first.reason, first.observations, first.signals, first.sensor,
                     second + 1, tuple(snapshots) if len(snapshots) > 1 else (),
                 ))
     return collisions
@@ -503,6 +547,19 @@ def run_experiment(
         result.update(profile=config.profile, coordinated=config.coordinated)
     if config.profile == "emergency":
         result["emergency_priority"] = config.emergency_priority
+    if config.profile == "outage":
+        affected = next(junction for junction in junctions if junction.id == OUTAGE_JUNCTION)
+        incidents = affected.sensor.events if affected.sensor is not None else []
+        recovered = next((event for event in incidents if event.mode == "normal"), None)
+        result.update(
+            sensor_fault=config.fault,
+            sensor_fallback_enabled=affected.sensor is not None and not config.no_fallback,
+            sensor_detection_seconds=incidents[0].time_seconds - OUTAGE_BEGIN if incidents else None,
+            sensor_recovery_seconds=recovered.time_seconds - OUTAGE_END if recovered is not None else None,
+            sensor_fallback_applied_seconds=(affected.first_fallback_at - OUTAGE_BEGIN
+                                             if affected.first_fallback_at is not None else None),
+            sensor_events=[asdict(event) for event in incidents],
+        )
     manifest = output / "run.json.tmp"
     manifest.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     manifest.replace(output / "run.json")
@@ -516,9 +573,10 @@ def run_experiment(
 def compare_experiments(
     seed: int, duration_seconds: int, output: Path, *, demand_scale: float = 1.0, scenario: str = "four_way",
     profile: str = "balanced", independent: bool = False, no_priority: bool = False,
+    fault: str = "missing", no_fallback: bool = False,
 ) -> None:
-    configs = [Experiment(controller, seed, duration_seconds, demand_scale, scenario, profile, independent, no_priority)
-               for controller in CONTROLLERS]
+    configs = [Experiment(controller, seed, duration_seconds, demand_scale, scenario, profile, independent,
+                          no_priority, fault, no_fallback) for controller in CONTROLLERS]
     output.mkdir(parents=True, exist_ok=False)
     runs = [run_experiment(config, output / config.controller) for config in configs]
     # Include vehicle types and unfinished or undeparted demand in the comparison.
@@ -537,7 +595,7 @@ def compare_experiments(
             raise RuntimeError("Controller runs used different departure schedules")
     report = output / "comparison.csv.tmp"
     with report.open("w", encoding="utf-8", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=list(runs[0]))
+        writer = csv.DictWriter(file, fieldnames=[key for key in runs[0] if key != "sensor_events"], extrasaction="ignore")
         writer.writeheader()
         writer.writerows(runs)
     report.replace(output / "comparison.csv")

@@ -22,6 +22,14 @@ export interface JunctionSnapshot {
   reason: string;
   observations: Observation[];
   signals?: Partial<Record<Direction, string>>;
+  sensor?: SensorEvent | null;
+}
+
+export interface SensorEvent {
+  time_seconds: number;
+  junction: string;
+  mode: "normal" | "degraded" | "fallback" | "recovering";
+  reason: string;
 }
 
 interface Snapshot extends JunctionSnapshot {
@@ -38,6 +46,8 @@ export interface Experiment {
   profile?: string;
   independent?: boolean;
   no_priority?: boolean;
+  fault?: string;
+  no_fallback?: boolean;
 }
 
 export interface Run {
@@ -58,6 +68,7 @@ export interface Run {
     emergency_status?: string;
     emergency_travel_seconds?: number | null;
     emergency_priority?: boolean;
+    sensor_events?: SensorEvent[];
   } | null;
 }
 
@@ -75,6 +86,7 @@ export interface Scenario {
   junctions: string[];
   controllers: string[];
   profiles: string[];
+  sensor_faults?: string[];
 }
 
 export interface Probe {

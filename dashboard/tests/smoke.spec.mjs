@@ -68,3 +68,19 @@ test("shows a completed ambulance trip and lets the user disable priority", asyn
   await expect(page.locator("#lab").getByText(/Ambulance travel · \d/)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".history tbody")).toContainText("Adaptive (priority off)");
 });
+
+test("shows sensor fallback and recovery after the outage", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("API ready")).toBeVisible();
+  await page.getByLabel("Network").selectOption("grid");
+  await page.getByLabel("Traffic profile").selectOption("outage");
+  await page.getByLabel("Sensor fault").selectOption("frozen");
+  await page.getByLabel("Duration (s)").fill("180");
+  await page.getByRole("button", { name: "Start simulation" }).click();
+  const timeline = page.getByRole("list", { name: "Sensor timeline" });
+  await expect(timeline).toContainText("Fallback", { timeout: 15_000 });
+  await expect(timeline).toContainText("Recovering");
+  await expect(timeline).toContainText("Fresh readings restored");
+  await page.reload();
+  await expect(timeline).toContainText("Fresh readings restored");
+});
