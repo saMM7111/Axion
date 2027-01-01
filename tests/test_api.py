@@ -119,6 +119,7 @@ def test_probes_validation_origin_and_metrics(tmp_path: Path) -> None:
         assert client.post("/api/runs", json={"demand_scale": 4}).status_code == 422
         assert client.post("/api/runs", json={"profile": "surge"}).status_code == 422
         assert client.post("/api/runs", json={"scenario": "grid", "profile": "unknown"}).status_code == 422
+        assert client.post("/api/runs", json={"scenario": "grid", "no_priority": True}).status_code == 422
         assert client.post("/api/runs", json={}, headers={"Origin": "https://outside.invalid"}).status_code == 403
         assert client.get("/api/scenarios").json()[0]["controllers"] == ["fixed", "actuated", "queue", "adaptive"]
         assert client.get("/api/runs/00000000-0000-0000-0000-000000000000").status_code == 404

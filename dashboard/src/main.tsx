@@ -18,6 +18,10 @@ const junctionNames: Record<string, string> = { nw: "Northwest", ne: "Northeast"
 function policyName(run: Run): string {
   const controller = controllerNames[run.experiment.controller] ?? label(run.experiment.controller);
   if (run.experiment.controller === "adaptive" && run.experiment.scenario === "grid") {
+    if (run.experiment.profile === "emergency") {
+      const priority = run.experiment.no_priority ? "priority off" : "priority on";
+      return `${controller} (${run.experiment.independent ? `independent, ${priority}` : priority})`;
+    }
     return `${controller} (${run.experiment.independent ? "independent" : "coordinated"})`;
   }
   return controller;
@@ -61,6 +65,7 @@ function App() {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [scenarioId, setScenarioId] = useState("four_way");
   const [controllerId, setControllerId] = useState("adaptive");
+  const [profileId, setProfileId] = useState("balanced");
   const [selected, setSelected] = useState("");
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [decisionJunction, setDecisionJunction] = useState("");
@@ -175,6 +180,7 @@ function App() {
           controller: form.get("controller"),
           profile: form.get("profile") ?? "balanced",
           independent: form.has("independent"),
+          no_priority: form.has("no_priority"),
           seed: Number(form.get("seed")),
           duration_seconds: Number(form.get("duration")),
           demand_scale: Number(form.get("demand")),
@@ -274,11 +280,14 @@ function App() {
               {(scenario?.controllers ?? Object.keys(controllerNames)).map((controller) =>
                 <option key={controller} value={controller}>{controllerNames[controller] ?? label(controller)}</option>)}
             </select></label>
-            {scenarioId === "grid" && <label>Traffic profile<select name="profile" defaultValue="balanced">
+            {scenarioId === "grid" && <label>Traffic profile<select name="profile" value={profileId} onChange={(event) => setProfileId(event.target.value)}>
               {scenario?.profiles.map((profile) => <option key={profile} value={profile}>{label(profile)}</option>)}
             </select></label>}
             {scenarioId === "grid" && controllerId === "adaptive" && <label className="checkbox">
               <input type="checkbox" name="independent" /> Use independent signals
+            </label>}
+            {scenarioId === "grid" && controllerId === "adaptive" && profileId === "emergency" && <label className="checkbox">
+              <input type="checkbox" name="no_priority" /> Disable ambulance priority
             </label>}
             <div className="form-pair">
               <label>Seed<input name="seed" type="number" defaultValue="42" min="0" max="2147483647" required /></label>
@@ -298,6 +307,10 @@ function App() {
             </button>
           </div> : <p className="run-progress muted" aria-live="polite">
             {run ? <>Selected run <Status status={run.status} /></> : "The worker is idle."}
+          </p>}
+          {run?.result?.emergency_status && <p className="run-progress">
+            Ambulance travel · {run.result.emergency_status === "completed"
+              ? seconds(run.result.emergency_travel_seconds) : label(run.result.emergency_status)}
           </p>}
         </section>
       </div>

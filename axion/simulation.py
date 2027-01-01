@@ -21,6 +21,7 @@ from traci import constants
 from traci.connection import Connection
 
 from .control import CUSTOM_CONTROLLERS, NORTH_SOUTH, GreenSplit, Observation, Timing, choose_split, make_cycle
+from .emergency import AMBULANCE_ID, BLOCKED_OCCUPANCY, PriorityRequest, priority_request
 from .grid import GRID_OFFSETS, GRID_PROFILES, write_grid_demand
 
 SCENARIO_ROOT = Path(__file__).resolve().parents[1] / "scenarios"
@@ -44,6 +45,7 @@ class Experiment:
     scenario: str = "four_way"
     profile: str = "balanced"
     independent: bool = False
+    no_priority: bool = False
 
     def __post_init__(self) -> None:
         if self.controller not in CONTROLLERS:
@@ -60,10 +62,16 @@ class Experiment:
             raise ValueError(f"profile must be one of {', '.join(GRID_PROFILES)}")
         if self.scenario != "grid" and (self.profile != "balanced" or self.independent):
             raise ValueError("Traffic profiles and independent control require the grid scenario")
+        if self.no_priority and self.profile != "emergency":
+            raise ValueError("Disabling emergency priority requires the emergency profile")
 
     @property
     def coordinated(self) -> bool:
         return self.scenario == "grid" and self.controller == "adaptive" and not self.independent
+
+    @property
+    def emergency_priority(self) -> bool:
+        return self.profile == "emergency" and self.controller == "adaptive" and not self.no_priority
 
 
 class ExperimentCancelled(Exception):
@@ -157,11 +165,15 @@ def sumo_connection(
             raise RuntimeError("SUMO did not exit cleanly. See sumo.log for details.")
 
 
-def summarize_trips(tripinfo: Path) -> dict[str, int | float | None]:
+def summarize_trips(tripinfo: Path, *, emergency: bool = False) -> dict[str, int | float | str | None]:
     completed = []
     unfinished = 0
     unable_to_enter = 0
+    ambulance = None
     for trip in ElementTree.parse(tripinfo).getroot().iter("tripinfo"):
+        if trip.attrib.get("id") == AMBULANCE_ID:
+            ambulance = trip.attrib
+            continue
         if trip.attrib.get("id") == "obstruction":
             continue
         if float(trip.attrib["depart"]) < 0:
@@ -171,7 +183,7 @@ def summarize_trips(tripinfo: Path) -> dict[str, int | float | None]:
         else:
             completed.append(trip.attrib)
 
-    return {
+    result = {
         "completed_trips": len(completed),
         "unfinished_trips": unfinished,
         "unable_to_enter": unable_to_enter,
@@ -183,6 +195,24 @@ def summarize_trips(tripinfo: Path) -> dict[str, int | float | None]:
         ),
         "completed_stops": sum(int(trip["waitingCount"]) for trip in completed),
     }
+    if emergency:
+        status = "not_scheduled"
+        if ambulance is not None:
+            if float(ambulance["depart"]) < 0:
+                status = "unable_to_enter"
+            elif float(ambulance["arrival"]) < 0:
+                status = "unfinished"
+            else:
+                status = "completed"
+        result.update(
+            emergency_status=status,
+            emergency_travel_seconds=float(ambulance["duration"]) if status == "completed" else None,
+            emergency_wait_seconds=float(ambulance["waitingTime"]) if status == "completed" else None,
+            emergency_depart_delay_seconds=(
+                float(ambulance["departDelay"]) if status in ("completed", "unfinished") else None
+            ),
+        )
+    return result
 
 
 @dataclass
@@ -192,8 +222,10 @@ class JunctionRun:
     link_order: tuple[str, ...]
     downstream_lanes: dict[str, str]
     observations: list[Observation] = field(default_factory=list)
+    served_ambulances: set[str] = field(default_factory=set)
     cycle: tuple[tuple[str, str, int], ...] = ()
     split: GreenSplit | None = None
+    normal_north_south: int | None = None
     phase_index: int = 0
     next_switch: int = 0
     previous_state: str | None = None
@@ -202,6 +234,7 @@ class JunctionRun:
     def start_offset(self, offset: int) -> tuple[str, str, int]:
         half_green = TIMING.green_budget // 2
         self.split = GreenSplit(half_green, half_green, "Balanced green-wave startup")
+        self.normal_north_south = half_green
         self.cycle = make_cycle(self.link_order, self.split, TIMING)
         remaining = offset
         for index in reversed(range(len(self.cycle))):
@@ -216,10 +249,21 @@ class JunctionRun:
 
     def next_phase(
         self, controller: str, downstream: tuple[float, float] = (0.0, 0.0),
+        priority: PriorityRequest | None = None,
     ) -> tuple[str, str, int]:
         if self.phase_index == 0:
-            previous = self.split.north_south if self.split is not None else None
-            self.split = choose_split(controller, self.observations, TIMING, previous, downstream)
+            self.split = choose_split(controller, self.observations, TIMING, self.normal_north_south, downstream)
+            self.normal_north_south = self.split.north_south
+            if priority is not None:
+                minimum = TIMING.minimum_split
+                maximum = TIMING.green_budget - minimum
+                north_south = maximum if priority.approach in NORTH_SOUTH else minimum
+                self.split = GreenSplit(
+                    north_south, TIMING.green_budget - north_south,
+                    f"Emergency priority for {priority.vehicle_id} from {priority.approach}. "
+                    f"Estimated arrival in {priority.eta_seconds:.0f} s. Priority expires after this cycle",
+                )
+                self.served_ambulances.add(priority.vehicle_id)
             self.cycle = make_cycle(self.link_order, self.split, TIMING)
             self.observations.clear()
         phase, state, duration = self.cycle[self.phase_index]
@@ -291,7 +335,7 @@ def run_steps(
     arrivals = {lane: deque(maxlen=15) for lane in lanes}
     variables = [constants.LAST_STEP_VEHICLE_ID_LIST, constants.LAST_STEP_VEHICLE_HALTING_NUMBER,
                  constants.VAR_WAITING_TIME]
-    if config.coordinated:
+    if config.coordinated or config.emergency_priority:
         variables.append(constants.LAST_STEP_OCCUPANCY)
     for lane in lanes:
         connection.lane.subscribe(lane, variables)
@@ -331,7 +375,13 @@ def run_steps(
                     if second != junction.next_switch:
                         continue
                     downstream = downstream_occupancy(junction, samples) if config.coordinated else (0.0, 0.0)
-                    phase, state, duration = junction.next_phase(config.controller, downstream)
+                    request = None
+                    if config.emergency_priority and junction.phase_index == 0:
+                        blocked = {approach for approach, lane in junction.downstream_lanes.items()
+                                   if samples.get(lane, {}).get(constants.LAST_STEP_OCCUPANCY, 0.0) >= BLOCKED_OCCUPANCY}
+                        request = priority_request(connection.vehicle, junction.id, junction.link_order,
+                                                   junction.served_ambulances, blocked)
+                    phase, state, duration = junction.next_phase(config.controller, downstream, request)
                     traffic_light.setRedYellowGreenState(junction.id, state)
                     decisions.writerow([
                         second, junction.id, config.controller, phase, state, duration, junction.reason,
@@ -402,7 +452,8 @@ def run_experiment(
     routes = SCENARIO_ROOT / config.scenario / "demand.rou.xml"
     if config.scenario == "grid":
         schedule = output / routes.name
-        write_grid_demand(routes, schedule, config.seed, config.duration_seconds, config.demand_scale, config.profile)
+        write_grid_demand(routes, schedule, network, config.seed, config.duration_seconds, config.demand_scale,
+                          config.profile)
         routes = schedule
     elif config.demand_scale != 1:
         demand = ElementTree.parse(routes)
@@ -446,10 +497,12 @@ def run_experiment(
         "sumo_version": simulator_version,
         "traci_protocol_version": api_version,
         "collision_vehicle_events": collisions,
-        **summarize_trips(tripinfo),
+        **summarize_trips(tripinfo, emergency=config.profile == "emergency"),
     }
     if config.scenario == "grid":
         result.update(profile=config.profile, coordinated=config.coordinated)
+    if config.profile == "emergency":
+        result["emergency_priority"] = config.emergency_priority
     manifest = output / "run.json.tmp"
     manifest.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     manifest.replace(output / "run.json")
@@ -462,9 +515,9 @@ def run_experiment(
 
 def compare_experiments(
     seed: int, duration_seconds: int, output: Path, *, demand_scale: float = 1.0, scenario: str = "four_way",
-    profile: str = "balanced", independent: bool = False,
+    profile: str = "balanced", independent: bool = False, no_priority: bool = False,
 ) -> None:
-    configs = [Experiment(controller, seed, duration_seconds, demand_scale, scenario, profile, independent)
+    configs = [Experiment(controller, seed, duration_seconds, demand_scale, scenario, profile, independent, no_priority)
                for controller in CONTROLLERS]
     output.mkdir(parents=True, exist_ok=False)
     runs = [run_experiment(config, output / config.controller) for config in configs]

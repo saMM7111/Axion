@@ -137,6 +137,17 @@ restart. Liquibase upgraded the single-junction schema and a second update
 applied no changes. The Compose browser test exercised the grid, its junction
 filter and reload. Simulated emergency priority and sensor fallback are next.
 
+### January 1 · Simulated ambulance priority
+
+Adaptive control granted one bounded priority cycle at each of the two junctions
+on the simulated ambulance route, then resumed its normal policy. In a
+300-second check at development seed 42, priority reduced ambulance travel from
+90 to 57 seconds. Regular traffic mean wait rose from 23.12 to 25.92 seconds,
+and completed regular trips fell from 202 to 196. SUMO actuated control recorded
+46 seconds of ambulance travel under the same demand. The runs used identical
+departure schedules and SUMO recorded zero collision vehicle events. This is a
+single-seed check. The release benchmark and sensor fallback remain open.
+
 ## Scope and finish line
 
 Keep the original architecture, priorities and stack. Build one modular Python application and a React/TypeScript client. Use SUMO and TraCI for closed-loop experiments. Use recorded video to evaluate perception separately. Never present a replay as proof that changing signals affected real traffic.

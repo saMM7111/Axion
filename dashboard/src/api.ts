@@ -37,6 +37,7 @@ export interface Experiment {
   scenario?: string;
   profile?: string;
   independent?: boolean;
+  no_priority?: boolean;
 }
 
 export interface Run {
@@ -54,6 +55,9 @@ export interface Run {
     completed_mean_wait_seconds: number | null;
     completed_mean_travel_seconds: number | null;
     collision_vehicle_events: number;
+    emergency_status?: string;
+    emergency_travel_seconds?: number | null;
+    emergency_priority?: boolean;
   } | null;
 }
 

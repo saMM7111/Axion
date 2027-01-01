@@ -70,6 +70,7 @@ class RunRequest(BaseModel):
     demand_scale: float = Field(default=1.0, ge=0.25, le=3)
     profile: str = Field(default="balanced", max_length=24)
     independent: bool = False
+    no_priority: bool = False
 
     @field_validator("controller")
     @classmethod

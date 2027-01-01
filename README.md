@@ -66,8 +66,8 @@ routes. Cars, trucks and buses traverse two intersections on each route.
 The runner saves the seeded vehicle IDs, types, routes and departure times in
 `demand.rou.xml`. Controller comparisons verify that file is identical across runs.
 
-Grid profiles are `balanced`, `light`, `morning_peak`, `evening_peak`, `surge`
-and `obstruction`. The surge raises demand from second 60 through 179. The
+Grid profiles are `balanced`, `light`, `morning_peak`, `evening_peak`, `surge`,
+`obstruction` and `emergency`. The surge raises demand from second 60 through 179. The
 obstruction adds a bus that enters the northwest-to-northeast link at second
 45 and stops in the lane for 150 seconds. The bus is excluded from regular trip metrics.
 
@@ -78,6 +78,22 @@ same minimum-green and clearance limits. Run grid adaptive control with
 `--independent` to disable both features while holding departures fixed.
 At startup, a junction with an offset records the remaining time of its initial
 phase because its cycle begins before the simulation clock.
+
+### Compare simulated ambulance priority
+
+```sh
+uv run --locked python -m axion --scenario grid --profile emergency --controller adaptive --seed 42 --seconds 300 --output results/emergency-on
+uv run --locked python -m axion --scenario grid --profile emergency --controller adaptive --seed 42 --seconds 300 --no-priority --output results/emergency-off
+```
+
+NetworkX routes the ambulance across the north row using SUMO link travel times.
+At the start of each cycle, adaptive control considers ambulances estimated to
+reach that junction within 30 seconds. It serves the earliest eligible request,
+keeps the configured green and clearance limits, and grants at most one cycle
+per vehicle at each junction. Scheduled stops and saturated exits are ineligible.
+Both runs use the same route and departure schedule. `run.json` separates
+ambulance travel and wait from the other traffic metrics. The same comparison
+is available in the dashboard under the Emergency profile.
 
 ## Custom signal policies
 
@@ -102,7 +118,7 @@ SUMO output files. Run one API process per directory.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/scenarios` | List supported scenarios and controllers. |
-| `POST /api/runs` | Start a run. Accepts `scenario`, `controller`, `seed`, `duration_seconds`, `demand_scale`, and grid settings `profile` and `independent`. |
+| `POST /api/runs` | Start a run. Accepts `scenario`, `controller`, `seed`, `duration_seconds`, `demand_scale`, grid settings `profile` and `independent`, and `no_priority` for the emergency profile. |
 | `GET /api/runs` | Show the 50 most recent runs. |
 | `GET /api/runs/{id}` | Read run status, latest simulator snapshot and completed result. |
 | `POST /api/runs/{id}/cancel` | Stop an active run at a simulation step boundary. |

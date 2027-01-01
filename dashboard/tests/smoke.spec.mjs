@@ -56,3 +56,15 @@ test("runs the grid and shows each intersection and its decisions", async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("shows a completed ambulance trip and lets the user disable priority", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("API ready")).toBeVisible();
+  await page.getByLabel("Network").selectOption("grid");
+  await page.getByLabel("Traffic profile").selectOption("emergency");
+  await page.getByLabel("Duration (s)").fill("240");
+  await page.getByLabel("Disable ambulance priority").check();
+  await page.getByRole("button", { name: "Start simulation" }).click();
+  await expect(page.locator("#lab").getByText(/Ambulance travel · \d/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".history tbody")).toContainText("Adaptive (priority off)");
+});

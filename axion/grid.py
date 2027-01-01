@@ -4,11 +4,16 @@ from pathlib import Path
 from random import Random
 from xml.etree import ElementTree
 
+from .emergency import AMBULANCE_ID, ambulance_route
+
 GRID_OFFSETS = {"nw": 0, "ne": 9, "sw": 9, "se": 18}
-GRID_PROFILES = ("balanced", "light", "morning_peak", "evening_peak", "surge", "obstruction")
+GRID_PROFILES = ("balanced", "light", "morning_peak", "evening_peak", "surge", "obstruction", "emergency")
+AMBULANCE_DEPARTURE = 75
 
 
-def write_grid_demand(template: Path, output: Path, seed: int, seconds: int, scale: float, profile: str) -> None:
+def write_grid_demand(
+    template: Path, output: Path, network: Path, seed: int, seconds: int, scale: float, profile: str,
+) -> None:
     demand = ElementTree.parse(template)
     root = demand.getroot()
     distribution = root.find("vTypeDistribution")
@@ -23,9 +28,18 @@ def write_grid_demand(template: Path, output: Path, seed: int, seconds: int, sca
     flows = root.findall("flow")
     for flow in flows:
         root.remove(flow)
+    if profile == "emergency":
+        root.insert(0, ElementTree.Element("vType", id=AMBULANCE_ID, vClass="emergency", speedFactor="1.0"))
+        route = ambulance_route(network, "west_north_in", "east_north_out")
+        ElementTree.SubElement(root, "route", id=AMBULANCE_ID, edges=" ".join(route))
 
     random = Random(seed)
     for second in range(seconds):
+        if profile == "emergency" and second == AMBULANCE_DEPARTURE:
+            ElementTree.SubElement(root, "vehicle", {
+                "id": AMBULANCE_ID, "type": AMBULANCE_ID, "route": AMBULANCE_ID,
+                "depart": str(second), "departSpeed": "max",
+            })
         if profile == "obstruction" and second == 45:
             blocker = ElementTree.SubElement(root, "vehicle", {
                 "id": "obstruction", "type": "bus", "depart": str(second), "departPos": "75",
